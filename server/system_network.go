@@ -39,6 +39,10 @@ type networkInfoDTO struct {
 	// Configured is false when ARTEX_BIND_ADDR is unset or is a loopback or
 	// wildcard value, which means the endpoint has nothing useful to show.
 	Configured bool `json:"configured"`
+	// Wildcard is true when the port mapping publishes every interface
+	// (0.0.0.0 or ::). ARES then answers on whatever address the machine has
+	// today, so the operator only has to find that address, not set it here.
+	Wildcard bool `json:"wildcard"`
 }
 
 // usableHost reports whether host is an address another device can dial.
@@ -96,7 +100,11 @@ func (s *Server) systemNetwork(w http.ResponseWriter, r *http.Request) {
 	// What the port mapping publishes.
 	bind := strings.TrimSpace(os.Getenv(bindAddrEnv))
 	out.BindAddress = bind
-	if usableHost(bind) {
+	switch {
+	case bind == "" || bind == "localhost":
+	case net.ParseIP(bind) != nil && net.ParseIP(bind).IsUnspecified():
+		out.Wildcard = true
+	case usableHost(bind):
 		out.Configured = true
 		add(bind)
 	}

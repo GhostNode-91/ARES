@@ -95,7 +95,15 @@ export function PhoneAccessCard() {
             ))}
           </ul>
         )}
-        {info !== null && !info.configured && (
+        {info !== null && info.wildcard && (
+          <p className="text-muted-foreground text-xs" role="status">
+            {t(
+              "ARES answers on every network interface, so it follows the machine's address when it changes. From the phone, open the machine's current address with port {port}: any address of this machine works.",
+              { port: info.port },
+            )}
+          </p>
+        )}
+        {info !== null && !info.configured && !info.wildcard && (
           <p className="text-muted-foreground text-xs" role="status">
             {t(
               "ARES runs in a container and cannot read this machine's network address, so it shows ARTEX_BIND_ADDR from .env. Set it to the machine's network address, restart the container, and the address appears here.",

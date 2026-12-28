@@ -390,6 +390,9 @@ export type NetworkInfo = {
   urls: string[];
   bind_address: string;
   configured: boolean;
+  // True when the port mapping publishes every interface (0.0.0.0): ARES then
+  // answers on whatever address the machine has today.
+  wildcard: boolean;
 };
 
 // ---- passive target search (Shodan) ----

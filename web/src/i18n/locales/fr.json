@@ -7,6 +7,7 @@
   "-1 = transient failures never trip (deterministic failures still do)": "-1 = les échecs transitoires ne déclenchent jamais le disjoncteur (les échecs déterministes, si)",
   ".env files": "Fichiers .env",
   ".git folders": "Dossiers .git",
+  "ARES answers on every network interface, so it follows the machine's address when it changes. From the phone, open the machine's current address with port {port}: any address of this machine works.": "ARES écoute sur toutes les interfaces réseau, il suit donc l'adresse de la machine quand elle change. Sur le téléphone, ouvrez l'adresse actuelle de la machine avec le port {port} : toute adresse de cette machine fonctionne.",
   "ARES runs in a container and cannot read this machine's network address, so it shows ARTEX_BIND_ADDR from .env. Set it to the machine's network address, restart the container, and the address appears here.": "ARES tourne dans un conteneur et ne peut pas lire l'adresse réseau de cette machine, il affiche donc ARTEX_BIND_ADDR du fichier .env. Mettez-y l'adresse réseau de la machine, redémarrez le conteneur, et l'adresse apparaîtra ici.",
   "Address copied": "Adresse copiée",
   "Admin panels": "Panneaux d'administration",
