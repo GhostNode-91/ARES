@@ -991,6 +991,8 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "GET /api/target-search/config", perm.Authenticated, s.targetSearchConfig)
 	s.handle(mux, "PUT /api/target-search/config", perm.Authenticated, s.targetSearchSaveKey)
 	s.handle(mux, "POST /api/target-search/search", perm.Authenticated, s.targetSearchRun)
+	// Addresses another device on the same network can open ARES with.
+	s.handle(mux, "GET /api/system/network", perm.Authenticated, s.systemNetwork)
 	s.handle(mux, "GET /api/report", perm.Authenticated, s.getReport)
 	s.handle(mux, "GET /api/chat/mentions", perm.Authenticated, s.searchChatMentions)
 	s.handle(mux, "POST /api/chat", perm.Authenticated, s.chat)

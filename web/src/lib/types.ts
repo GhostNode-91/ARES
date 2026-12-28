@@ -381,6 +381,17 @@ export interface TaskScopeRow {
 
 export type CompanyScopeKind = "domain" | "ip" | "cidr" | "icp" | "keyword";
 
+// ---- network addresses (phone access) ----
+// What GET /api/system/network reports: the http origins another device can
+// open, taken from the request host and from ARTEX_BIND_ADDR. ARES runs in a
+// container, so it cannot read the machine's own interfaces.
+export type NetworkInfo = {
+  port: number;
+  urls: string[];
+  bind_address: string;
+  configured: boolean;
+};
+
 // ---- passive target search (Shodan) ----
 // The API key stays on the server; the browser only sees whether one is set and
 // what the Shodan account can spend.

@@ -18,6 +18,7 @@ import type { Settings } from "@/lib/types";
 
 import { AppearanceCard } from "./appearance-card";
 import { NoiseProfileCard } from "./noise-profile-card";
+import { PhoneAccessCard } from "./phone-access-card";
 
 // Renders a translated string, turning <b>…</b> and <code>…</code> spans into elements, so a sentence with emphasis stays one key.
 function rich(s: string): React.ReactNode[] {
@@ -311,6 +312,8 @@ export default function SystemSettingsPage() {
           column-gap only covers the gaps between columns; row spacing must come from the children. */}
       <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
         <AppearanceCard />
+
+        <PhoneAccessCard />
 
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>

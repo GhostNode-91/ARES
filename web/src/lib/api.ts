@@ -997,6 +997,9 @@ export const api = {
   setSettings: (patch: Partial<Settings>) => put<Settings>(`/settings`, patch),
   noiseStatus: () => get<import("@/lib/types").NoiseStatus>(`/settings/noise`),
   // Run a real "test" search with the given (or saved) config to verify it works.
+  // ---- network addresses (phone access) ----
+  systemNetwork: () => get<import("@/lib/types").NetworkInfo>(`/system/network`),
+
   // ---- passive target search (Shodan) ----
   targetSearchConfig: () => get<import("@/lib/types").TargetSearchConfig>(`/target-search/config`),
   setTargetSearchKey: (patch: { api_key?: string; clear?: boolean }) =>
