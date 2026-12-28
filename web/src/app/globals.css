@@ -3,10 +3,12 @@
 @import "shadcn/tailwind.css";
 
 /* Theme preset styles: these override CSS variables based on the selected data-theme-preset */
-@import "../styles/presets/brutalist.css";
-@import "../styles/presets/neon.css";
-@import "../styles/presets/soft-pop.css";
-@import "../styles/presets/tangerine.css";
+@import "../styles/presets/minuit.css";
+@import "../styles/presets/crepuscule.css";
+@import "../styles/presets/lavande.css";
+
+/* ARES palettes: the single source of every color in the interface. */
+@import "../styles/ares-themes.css";
 
 @custom-variant dark (&:is(.dark *));
 

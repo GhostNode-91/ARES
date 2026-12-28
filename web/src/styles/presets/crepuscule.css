@@ -1,0 +1,14 @@
+/*
+label: Crépuscule
+value: crepuscule
+*/
+
+:root[data-theme-preset="crepuscule"] {
+  --primary: #c2abff;
+  --primary-foreground: #231635;
+}
+
+.dark:root[data-theme-preset="crepuscule"] {
+  --primary: #c2abff;
+  --primary-foreground: #231635;
+}

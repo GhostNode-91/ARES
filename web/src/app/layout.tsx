@@ -23,8 +23,10 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
   return (
     <html
       lang="en"
+      className={theme_mode === "dark" ? "dark" : undefined}
       data-theme-mode={theme_mode}
       data-theme-preset={theme_preset}
+      data-ares-theme={theme_preset}
       data-content-layout={content_layout}
       data-navbar-style={navbar_style}
       data-sidebar-variant={sidebar_variant}

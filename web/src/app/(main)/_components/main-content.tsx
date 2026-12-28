@@ -17,7 +17,6 @@ import { cn } from "@/lib/utils";
 import { AccountSwitcher } from "./sidebar/account-switcher";
 import { LayoutControls } from "./sidebar/layout-controls";
 import { SearchDialog } from "./sidebar/search-dialog";
-import { ThemeSwitcher } from "./sidebar/theme-switcher";
 
 // Task detail pages stay as-is: they bring their own header/Tabs and padding, so no extra global header or padding is stacked here.
 function isFullBleed(pathname: string) {
@@ -131,7 +130,6 @@ export function MainContent({ children }: { children: ReactNode }) {
               </span>
             )}
             <LayoutControls />
-            <ThemeSwitcher />
             <AccountSwitcher users={[currentUser]} />
           </div>
         </div>

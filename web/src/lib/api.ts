@@ -486,7 +486,11 @@ export const api = {
     post<{ ok: boolean; enabled: boolean }>(`/tasks/${id}/intercept-rules/${ruleId}/toggle`, { enabled }),
 
   // Test scope list of this task (including scopes inherited from source tasks).
-  taskScope: (id: string) => get<{ scope: TaskScopeRow[] }>(`/tasks/${id}/scope`),
+  taskScope: (id: string) =>
+    get<{ scope: TaskScopeRow[]; agent_scope_auto_approve?: boolean }>(`/tasks/${id}/scope`),
+  // Per-task switch: when on, the scope the agent adds is stored operator-approved.
+  setTaskAgentScopeAutoApprove: (id: string, on: boolean) =>
+    patch<Task>(`/tasks/${id}`, { agent_scope_auto_approve: on }),
   // Manually add one test scope row (kind=company/root_domain/subdomain/ip/cidr).
   addTaskScope: (id: string, kind: string, value: string, reason?: string) =>
     post<TaskScopeRow>(`/tasks/${id}/scope`, { kind, value, reason }),
@@ -993,6 +997,13 @@ export const api = {
   setSettings: (patch: Partial<Settings>) => put<Settings>(`/settings`, patch),
   noiseStatus: () => get<import("@/lib/types").NoiseStatus>(`/settings/noise`),
   // Run a real "test" search with the given (or saved) config to verify it works.
+  // ---- passive target search (Shodan) ----
+  targetSearchConfig: () => get<import("@/lib/types").TargetSearchConfig>(`/target-search/config`),
+  setTargetSearchKey: (patch: { api_key?: string; clear?: boolean }) =>
+    put<import("@/lib/types").TargetSearchConfig>(`/target-search/config`, patch),
+  targetSearch: (q: { query: string; page?: number }) =>
+    post<import("@/lib/types").TargetSearchResponse>(`/target-search/search`, q),
+
   testWebSearch: (patch: {
     web_search_backend?: string;
     web_search_proxy?: string;
@@ -1101,6 +1112,12 @@ export const api = {
     return r.json() as Promise<{ attachments: ChatAttachment[] }>;
   },
   stopChat: (taskId: string) => post<{ status: string }>(`/tasks/${taskId}/chat/stop`, {}),
+  // Goldsaver: the task's vault keeper. One message per turn; its steps stream
+  // back as worker="goldsaver" and are read through activityHistory("gold").
+  goldsaverChat: (taskId: string, message: string) =>
+    post<{ status: string }>(`/tasks/${taskId}/goldsaver`, { message }),
+  goldsaverStatus: (taskId: string) => get<{ running: boolean }>(`/tasks/${taskId}/goldsaver/status`),
+  goldsaverStop: (taskId: string) => post<{ status: string }>(`/tasks/${taskId}/goldsaver/stop`, {}),
   gc: (ttl = 86400) => post<{ removed: number }>(`/gc?ttl=${ttl}`, {}),
 
   // ---- LLM ----

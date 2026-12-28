@@ -374,9 +374,59 @@ export interface TaskScopeRow {
   value?: string;
   source: "auto" | "agent" | "manual";
   reason?: string;
+  // Operator-approved rows are the only ones that let the task's sandbox reach
+  // the host; agent- and auto-added rows are coverage-only until approved.
+  approved_by_operator?: boolean;
 }
 
 export type CompanyScopeKind = "domain" | "ip" | "cidr" | "icp" | "keyword";
+
+// ---- passive target search (Shodan) ----
+// The API key stays on the server; the browser only sees whether one is set and
+// what the Shodan account can spend.
+export interface TargetSearchConfig {
+  configured: boolean;
+  key_hint?: string;
+  valid: boolean;
+  plan?: string;
+  query_credits: number;
+  scan_credits: number;
+  // Searches ARTEX sent this month (1 query credit each) and when Shodan last
+  // confirmed the balance.
+  queries_this_month?: number;
+  credits_checked_at?: string;
+  error?: string;
+}
+
+// One Shodan banner. Shodan only reads its own database; nothing is sent to the host.
+export interface TargetSearchResult {
+  ip: string;
+  port: number;
+  transport: string;
+  product?: string;
+  version?: string;
+  org?: string;
+  isp?: string;
+  os?: string;
+  country_code?: string;
+  country_name?: string;
+  city?: string;
+  hostnames: string[];
+  domains: string[];
+  last_seen?: string;
+  title?: string;
+  vulns: string[];
+  tags: string[];
+}
+
+export interface TargetSearchResponse {
+  total: number;
+  page: number;
+  query: string;
+  results: TargetSearchResult[];
+  query_credits_left?: number;
+  queries_this_month?: number;
+}
 
 // Structured asset scope rules submitted when creating a company.
 export interface CompanyScopeRule {
@@ -788,7 +838,7 @@ export interface LogLine {
   text: string;
 }
 
-export type SessionRole = "mainagent" | "planner" | "worker" | "system";
+export type SessionRole = "mainagent" | "planner" | "worker" | "system" | "goldsaver";
 export type SessionStatus = "running" | "paused" | "done" | "blocked" | "exhausted" | "pending" | "stopped" | "deleted";
 
 // Daily token aggregate bucket (GET /api/tokens/daily).

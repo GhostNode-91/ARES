@@ -1,0 +1,184 @@
+/* ARES · Thèmes de l’interface
+   Chargés dans le document initial. Le thème de départ est Minuit.
+   Choix sur <html data-ares-theme="minuit">, "crepuscule" ou "lavande".
+   Si le choix est enregistré, restaurer cet attribut avant le premier affichage.
+   Toutes les couleurs de l’interface passent par ces variables.
+*/
+
+:root,
+:root[data-ares-theme="minuit"],
+:root[data-theme-preset="minuit"] {
+  color-scheme: dark;
+  --ares-bg: #110f20;
+  --ares-sidebar: #161425;
+  --ares-panel: #1c192e;
+  --ares-raised: #242139;
+  --ares-hover: #2c2842;
+  --ares-selected: #352b52;
+  --ares-line: #39354e;
+  --ares-control: #817b9a;
+  --ares-text: #e3e0ef;
+  --ares-muted: #b0abc5;
+  --ares-accent: #c2adff;
+  --ares-primary: #b49aff;
+  --ares-primary-hover: #c4afff;
+  --ares-on-primary: #1b1134;
+  --ares-focus: #ccb9ff;
+  --ares-success: #79dcbd;
+  --ares-warning: #f1c67e;
+  --ares-error: #ff9ba9;
+}
+
+:root[data-ares-theme="crepuscule"],
+:root[data-theme-preset="crepuscule"] {
+  color-scheme: dark;
+  --ares-bg: #242136;
+  --ares-sidebar: #2a273e;
+  --ares-panel: #302d45;
+  --ares-raised: #393551;
+  --ares-hover: #423d5c;
+  --ares-selected: #483a69;
+  --ares-line: #504a6a;
+  --ares-control: #9c95b8;
+  --ares-text: #edeaf6;
+  --ares-muted: #c7c2d9;
+  --ares-accent: #d8c6ff;
+  --ares-primary: #c2abff;
+  --ares-primary-hover: #d1bfff;
+  --ares-on-primary: #231635;
+  --ares-focus: #decaff;
+  --ares-success: #91e6cf;
+  --ares-warning: #fad398;
+  --ares-error: #ffb4bf;
+}
+
+:root[data-ares-theme="lavande"],
+:root[data-theme-preset="lavande"] {
+  color-scheme: light;
+  --ares-bg: #e4e1ef;
+  --ares-sidebar: #ebe8f3;
+  --ares-panel: #efedf6;
+  --ares-raised: #f6f4fb;
+  --ares-hover: #dfdbee;
+  --ares-selected: #d9cff7;
+  --ares-line: #c8c3d9;
+  --ares-control: #77708e;
+  --ares-text: #242136;
+  --ares-muted: #574f6a;
+  --ares-accent: #56339e;
+  --ares-primary: #6040ac;
+  --ares-primary-hover: #513497;
+  --ares-on-primary: #faf7ff;
+  --ares-focus: #6038b0;
+  --ares-success: #14614f;
+  --ares-warning: #78460a;
+  --ares-error: #9d243c;
+}
+
+/* Relie les jetons sémantiques de l’application (Tailwind / shadcn) aux
+   variables ARES : aucun composant n’a besoin de connaître une couleur en dur. */
+:root[data-ares-theme],
+:root[data-theme-preset="minuit"],
+:root[data-theme-preset="crepuscule"],
+:root[data-theme-preset="lavande"] {
+  --background: var(--ares-bg);
+  --foreground: var(--ares-text);
+
+  --card: var(--ares-panel);
+  --card-foreground: var(--ares-text);
+  --popover: var(--ares-raised);
+  --popover-foreground: var(--ares-text);
+
+  --primary: var(--ares-primary);
+  --primary-foreground: var(--ares-on-primary);
+  --secondary: var(--ares-raised);
+  --secondary-foreground: var(--ares-text);
+  --muted: var(--ares-raised);
+  --muted-foreground: var(--ares-muted);
+  --accent: var(--ares-hover);
+  --accent-foreground: var(--ares-text);
+  --destructive: var(--ares-error);
+
+  --border: var(--ares-line);
+  --input: var(--ares-control);
+  --ring: var(--ares-focus);
+
+  --chart-1: var(--ares-accent);
+  --chart-2: var(--ares-success);
+  --chart-3: var(--ares-warning);
+  --chart-4: var(--ares-error);
+  --chart-5: var(--ares-control);
+
+  --sidebar: var(--ares-sidebar);
+  --sidebar-foreground: var(--ares-text);
+  --sidebar-primary: var(--ares-primary);
+  --sidebar-primary-foreground: var(--ares-on-primary);
+  --sidebar-accent: var(--ares-hover);
+  --sidebar-accent-foreground: var(--ares-text);
+  --sidebar-border: var(--ares-line);
+  --sidebar-ring: var(--ares-focus);
+
+  /* Ombres douces, jamais de noir pur. */
+  --shadow-2xs: 0 1px 2px 0 oklch(0.12 0.02 285 / 0.28);
+  --shadow-xs: 0 1px 3px 0 oklch(0.12 0.02 285 / 0.32);
+  --shadow-sm: 0 2px 6px -1px oklch(0.12 0.02 285 / 0.36);
+  --shadow: 0 2px 8px -2px oklch(0.12 0.02 285 / 0.4);
+  --shadow-md: 0 4px 12px -2px oklch(0.12 0.02 285 / 0.44);
+  --shadow-lg: 0 8px 24px -4px oklch(0.12 0.02 285 / 0.48);
+  --shadow-xl: 0 12px 32px -6px oklch(0.12 0.02 285 / 0.52);
+  --shadow-2xl: 0 20px 48px -12px oklch(0.12 0.02 285 / 0.56);
+}
+
+/* Utiliser --ares-line pour les séparateurs et --ares-control pour les champs.
+   Appliquer --ares-panel aux tableaux et aux fenêtres de dialogue.
+   Conserver les libellés ou les icônes des états succès, avertissement et erreur. */
+html,
+body {
+  background-color: var(--ares-bg);
+  color: var(--ares-text);
+}
+
+html {
+  /* Pas de flash blanc avant le premier rendu. */
+  background-color: var(--ares-bg);
+}
+
+::selection {
+  background-color: var(--ares-primary);
+  color: var(--ares-on-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ares-focus);
+  outline-offset: 3px;
+}
+
+/* Barres de défilement discrètes, dans la palette du thème. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ares-line) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background-color: var(--ares-line);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ares-control);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

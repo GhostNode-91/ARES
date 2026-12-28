@@ -1,0 +1,14 @@
+/*
+label: Minuit
+value: minuit
+*/
+
+:root[data-theme-preset="minuit"] {
+  --primary: #b49aff;
+  --primary-foreground: #1b1134;
+}
+
+.dark:root[data-theme-preset="minuit"] {
+  --primary: #b49aff;
+  --primary-foreground: #1b1134;
+}

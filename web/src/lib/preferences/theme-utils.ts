@@ -1,4 +1,4 @@
-import type { ResolvedThemeMode, ThemeMode } from "./theme";
+import { isThemePresetLight, type ResolvedThemeMode, type ThemeMode } from "./theme";
 
 export function resolveThemeMode(mode: ThemeMode): ResolvedThemeMode {
   if (mode === "system") {
@@ -21,8 +21,13 @@ export function applyThemeMode(mode: ThemeMode): ResolvedThemeMode {
   return resolved;
 }
 
-export function applyThemePreset(value: string) {
-  document.documentElement.setAttribute("data-theme-preset", value);
+/** Applies an ARES theme ("minuit" | "crepuscule" | "lavande") and its light/dark mode. */
+export function applyThemePreset(value: string): ResolvedThemeMode {
+  const doc = document.documentElement;
+  doc.setAttribute("data-theme-preset", value);
+  doc.setAttribute("data-ares-theme", value);
+  const mode: ThemeMode = isThemePresetLight(value) ? "light" : "dark";
+  return applyThemeMode(mode);
 }
 
 export function subscribeToSystemTheme(onChange: (mode: ResolvedThemeMode) => void): () => void {

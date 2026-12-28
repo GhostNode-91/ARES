@@ -1,0 +1,14 @@
+/*
+label: Lavande
+value: lavande
+*/
+
+:root[data-theme-preset="lavande"] {
+  --primary: #6040ac;
+  --primary-foreground: #faf7ff;
+}
+
+.dark:root[data-theme-preset="lavande"] {
+  --primary: #6040ac;
+  --primary-foreground: #faf7ff;
+}

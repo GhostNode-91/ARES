@@ -98,16 +98,23 @@ export default function LoginPage() {
   return (
     <div className="flex h-dvh">
       {/* Left panel */}
-      <div className="hidden flex-col items-center justify-center bg-primary p-12 text-center lg:flex lg:w-1/3">
+      <div className="hidden flex-col items-center justify-center border-r border-border/60 bg-sidebar p-12 text-center lg:flex lg:w-1/3">
         <div className="relative flex items-center justify-center">
-          <div className="absolute size-80 rounded-full border border-primary-foreground/10" />
-          <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
-          <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <picture className="contents">
-            <source srcSet="/logo.webp" type="image/webp" />
-            <img src="/logo.png" alt="ARTEX" width={160} height={160} className="relative brightness-0 invert" />
-          </picture>
+          <div className="absolute size-80 rounded-full border border-border/40" />
+          <div className="absolute size-60 rounded-full border border-border/50" />
+          <div className="absolute size-40 rounded-full border border-border/60" />
+          {/* Dark themes use the dark-background logo variant. */}
+          <div className="relative hidden dark:block">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo-dark.svg" alt="ARES" width={160} height={160} />
+          </div>
+          <div className="relative block dark:hidden">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <picture className="contents">
+              <source srcSet="/logo.webp" type="image/webp" />
+              <img src="/logo.png" alt="ARES" width={160} height={160} />
+            </picture>
+          </div>
         </div>
       </div>
 

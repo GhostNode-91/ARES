@@ -14,43 +14,27 @@ export type ResolvedThemeMode = "light" | "dark";
 
 export const THEME_PRESET_OPTIONS = [
   {
-    label: t("Default"),
-    value: "default",
+    label: "Minuit",
+    value: "minuit",
     primary: {
-      light: "oklch(0.205 0 0)",
-      dark: "oklch(0.922 0 0)",
+      light: "#b49aff",
+      dark: "#b49aff",
     },
   },
   {
-    label: "Brutalist",
-    value: "brutalist",
+    label: "Crépuscule",
+    value: "crepuscule",
     primary: {
-      light: "oklch(0.6489 0.237 26.9728)",
-      dark: "oklch(0.7044 0.1872 23.1858)",
+      light: "#c2abff",
+      dark: "#c2abff",
     },
   },
   {
-    label: "Neon",
-    value: "neon",
+    label: "Lavande",
+    value: "lavande",
     primary: {
-      light: "#00685f",
-      dark: "#54eccd",
-    },
-  },
-  {
-    label: "Soft Pop",
-    value: "soft-pop",
-    primary: {
-      light: "oklch(0.5106 0.2301 276.9656)",
-      dark: "oklch(0.6801 0.1583 276.9349)",
-    },
-  },
-  {
-    label: "Tangerine",
-    value: "tangerine",
-    primary: {
-      light: "oklch(0.64 0.17 36.44)",
-      dark: "oklch(0.64 0.17 36.44)",
+      light: "#6040ac",
+      dark: "#6040ac",
     },
   },
 ] as const;
@@ -60,3 +44,8 @@ export const THEME_PRESET_VALUES = THEME_PRESET_OPTIONS.map((p) => p.value);
 export type ThemePreset = (typeof THEME_PRESET_OPTIONS)[number]["value"];
 
 // --- generated:themePresets:end ---
+
+/** Lavande is the only light ARES theme; Minuit and Crépuscule are dark. */
+export function isThemePresetLight(preset: string | null | undefined): boolean {
+  return preset === "lavande";
+}

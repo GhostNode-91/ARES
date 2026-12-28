@@ -43,10 +43,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuButton asChild>
               <Link prefetch={false} href="/function/tasks">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <picture className="contents">
-                  <source srcSet="/logo.webp" type="image/webp" />
-                  <img src="/logo.png" alt="ARTEX" width={40} height={40} className="shrink-0" />
-                </picture>
+                <img src="/logo-dark.svg" alt="ARES" width={40} height={40} className="hidden shrink-0 dark:block" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <span className="block dark:hidden">
+                  <picture className="contents">
+                    <source srcSet="/logo.webp" type="image/webp" />
+                    <img src="/logo.png" alt="" aria-hidden="true" width={40} height={40} className="shrink-0" />
+                  </picture>
+                </span>
                 <span className="font-semibold text-base">{APP_CONFIG.name}</span>
               </Link>
             </SidebarMenuButton>

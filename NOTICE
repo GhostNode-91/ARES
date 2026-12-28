@@ -1,0 +1,32 @@
+ARES
+Copyright (C) 2026 the ARES contributors
+
+ARES is a modified distribution of ARTEX (https://github.com/BaaRai/ARTEX),
+Copyright (C) the ARTEX contributors, licensed under the GNU Affero General
+Public License v3.0. The full license text is in LICENSE and applies to this
+work as a whole.
+
+Under AGPL-3.0 section 5, this file states that the work was modified and gives
+the date and the content of the changes.
+
+Changes in this distribution, first published 2026:
+
+- Rebranded the product to ARES: application name, page titles, copyright line,
+  translated titles in the fr, pt-BR, tr, vi and zh-CN locales, and the logo,
+  favicon and icons under web/public and web/src/app.
+- Replaced the four UI theme presets with three ARES themes (Minuit, Crepuscule,
+  Lavande) in web/src/styles/presets, with the palettes and the token mapping in
+  web/src/styles/ares-themes.css. Minuit is the default and the server renders it
+  before the first paint, so no light flash occurs.
+- Added the Appearance section to System settings, which saves the theme preset
+  and mode.
+- Added the Target Search function: grouped Shodan filters for pentest targets
+  (agent/tools_shodan.go, server/targetsearch.go).
+- Unrelated local work also present in this tree: Goldsaver, research sources,
+  task overview/report/session tabs, API and sidebar changes.
+
+Internal names are unchanged on purpose: the binary is still artex, the
+environment variables are still ARTEX_*, and the Go module path is unchanged.
+This keeps existing deployments and documentation valid.
+
+Upstream project and its authors: https://github.com/BaaRai/ARTEX
