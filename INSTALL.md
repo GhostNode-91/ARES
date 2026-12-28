@@ -1,6 +1,6 @@
-# Install ARTEX
+# Install ARES
 
-ARTEX is self-hosted. The supported setup is Docker Compose, which starts ARTEX and PostgreSQL
+ARES is self-hosted. The supported setup is Docker Compose, which starts ARES and PostgreSQL
 together. You need an LLM API key for exploration, but the console starts without one and you can
 add it later in the UI.
 
@@ -29,8 +29,8 @@ add it later in the UI.
 ## Option 1: one-click script, recommended
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/GhostNode-91/ARES.git
+cd ARES
 ./install.sh
 ```
 
@@ -47,8 +47,8 @@ docker compose logs artex | grep "Setup token"
 ## Option 2: Docker Compose manual
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/GhostNode-91/ARES.git
+cd ARES
 cp .env.example .env            # set POSTGRES_PASSWORD, optionally an LLM key
 # set ARTEX_RUNNER_TOKEN too: Compose refuses to start while it is empty
 # (openssl rand -hex 32)
@@ -86,7 +86,7 @@ migration of an existing `keys` and `data` directory.
 
 ### Access from another machine
 
-The console binds `127.0.0.1` by default. To reach it from Windows when ARTEX runs in WSL, from a
+The console binds `127.0.0.1` by default. To reach it from Windows when ARES runs in WSL, from a
 remote server, or from another host, either keep the loopback binding and use a tunnel:
 
 ```bash
@@ -112,7 +112,7 @@ not the console afterwards.
 - Prebuilt binaries and release archives: see [Installation](README.md#installation) options 3 and 5.
 - Build the binary from source: see option 4 in the same section.
 - Prebuilt GHCR images: the image is published from the next tagged release. Until then,
-  `docker-compose.ghcr.yml` and `docker pull ghcr.io/baarai/artex` return `denied`; use the checkout
+  `docker-compose.ghcr.yml` and `docker pull ghcr.io/ghostnode-91/ares` return `denied`; use the checkout
   build above.
 
 ## Troubleshooting
@@ -122,7 +122,7 @@ not the console afterwards.
 1. `docker compose ps` must show `postgres` and `artex` as running, not restarting.
 2. `docker compose port artex 8787` must show a mapping. If it prints nothing, you started the wrong
    Compose file or an override removed the ports.
-3. `curl -sS http://127.0.0.1:8787/api/health` on the Docker host. If it returns `{"ok":true}`, ARTEX
+3. `curl -sS http://127.0.0.1:8787/api/health` on the Docker host. If it returns `{"ok":true}`, ARES
    is up and the problem is networking or the browser.
 4. Read the startup log: `docker compose logs --tail=120 artex`. Do not share the setup token.
 5. If the browser is not on the Docker host, see [Access from another machine](#access-from-another-machine).
@@ -137,7 +137,7 @@ Windows or 9p mount.
 ### SELinux denies access to `./data`, `./keys` or `./skills`
 
 On Fedora, RHEL, Rocky or Alma with SELinux enforcing, a bind mount needs a label. Layer the opt-in
-overlay, which applies private `:Z` labels so only the ARTEX container can read the keys:
+overlay, which applies private `:Z` labels so only the ARES container can read the keys:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.selinux.yml up -d
@@ -167,7 +167,7 @@ ldd /usr/bin/bash
 
 Install bash if it is missing (`apt-get install -y bash` on Debian/Ubuntu, `apk add bash` on Alpine).
 If only `/bin/bash` exists, create the expected path with `ln -s /bin/bash /usr/bin/bash` as root, or
-use the official Docker image, which includes bash. Restart ARTEX after the fix.
+use the official Docker image, which includes bash. Restart ARES after the fix.
 
 ### The top right says `dev`
 
