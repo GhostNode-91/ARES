@@ -61,6 +61,8 @@ The six partition shares sum to `1.0`. `cache_read_ratio = SUM(cache_read) / NUL
 GET /api/llm/context/summary?days=30&top=20&task=<optional-task-id>
 ```
 
+The **LLM cost** card in *System settings* renders this response (totals, per worker and model, prompt shares, top tasks) and offers a period selector.
+
 Returns `enabled`, `by_worker_model` (calls, totals, `cache_read_ratio`, `input_p50`/`p90`/`p99`/`max`, avg tool/message/last-message size, and pro-rata `shares`), and `top_tasks` ordered by total `input_tokens`.
 
 ### Standalone SQL query (`psql`)

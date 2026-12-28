@@ -381,6 +381,57 @@ export interface TaskScopeRow {
 
 export type CompanyScopeKind = "domain" | "ip" | "cidr" | "icp" | "keyword";
 
+// ---- LLM cost (context telemetry) ----
+// What GET /api/llm/context/summary reports: per-call request sizes recorded by
+// the telemetry, grouped by worker and model, plus the tasks that spent the most
+// input tokens. Shares are pro-rata over real input tokens (0..1).
+export type LLMContextShares = {
+  system_static: number;
+  system_dynamic: number;
+  tools: number;
+  messages_user: number;
+  messages_assistant: number;
+  messages_other: number;
+  tool_result_subset: number;
+};
+
+export type LLMContextGroup = {
+  worker: string;
+  model: string;
+  calls: number;
+  input_tokens_total: number;
+  output_tokens_total: number;
+  cache_read_total: number;
+  cache_write_total: number;
+  cache_read_ratio: number;
+  input_p50: number;
+  input_p90: number;
+  input_p99: number;
+  input_max: number;
+  avg_tool_count: number;
+  avg_message_count: number;
+  avg_last_message_bytes: number;
+  shares: LLMContextShares;
+};
+
+export type LLMContextTask = {
+  task_id: string;
+  calls: number;
+  input_tokens_total: number;
+  cache_read_total: number;
+  cache_read_ratio: number;
+  input_p90: number;
+  input_max: number;
+  shares: LLMContextShares;
+};
+
+export type LLMContextSummary = {
+  // False when ARTEX_CONTEXT_TELEMETRY is off: no new row is recorded.
+  enabled: boolean;
+  by_worker_model: LLMContextGroup[];
+  top_tasks: LLMContextTask[];
+};
+
 // ---- network addresses (phone access) ----
 // What GET /api/system/network reports: the http origins another device can
 // open, taken from the request host and from ARTEX_BIND_ADDR. ARES runs in a

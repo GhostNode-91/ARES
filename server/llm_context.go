@@ -11,7 +11,8 @@ import (
 // pgLLMContextSummary returns aggregated context-size telemetry from
 // llm_context: per-(worker, model) input percentiles, pro-rata section shares
 // over real input_tokens, cache_read/input ratio, and top tasks by input
-// tokens. Read-only reporting endpoint (no UI in Phase A).
+// tokens. Read-only reporting endpoint; the "LLM cost" card in System settings
+// reads it.
 func (s *Server) pgLLMContextSummary(w http.ResponseWriter, r *http.Request) {
 	pg := s.m.PG()
 	if pg == nil {

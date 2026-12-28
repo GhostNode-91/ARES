@@ -999,6 +999,9 @@ export const api = {
   // Run a real "test" search with the given (or saved) config to verify it works.
   // ---- network addresses (phone access) ----
   systemNetwork: () => get<import("@/lib/types").NetworkInfo>(`/system/network`),
+  // Context telemetry written by every LLM call: where the input tokens go.
+  llmContextSummary: (days: number, top: number) =>
+    get<import("@/lib/types").LLMContextSummary>(`/llm/context/summary?days=${days}&top=${top}`),
 
   // ---- passive target search (Shodan) ----
   targetSearchConfig: () => get<import("@/lib/types").TargetSearchConfig>(`/target-search/config`),
