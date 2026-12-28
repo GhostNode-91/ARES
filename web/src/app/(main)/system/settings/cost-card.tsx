@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { modelCost, priceFor, priceRows } from "@/lib/model-prices";
 import type { LLMContextShares, LLMContextSummary } from "@/lib/types";
 
 // Approved periods. 0 means all time, which the endpoint reads as "no day filter".
@@ -25,6 +26,13 @@ function compact(n: number): string {
   if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (abs >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
   return String(Math.round(n));
+}
+
+// Money is small per task and large per month, so keep cents below 10 and
+// whole dollars above.
+function usd(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "$0";
+  return n < 10 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`;
 }
 
 function percent(x: number): string {
@@ -111,14 +119,22 @@ export function CostCard() {
 
   const groups = data?.by_worker_model ?? [];
   const tasks = data?.top_tasks ?? [];
+  // A model with no rate in the price table adds tokens but no cost, so the
+  // card tracks them apart and says so instead of showing a wrong total.
   const totals = groups.reduce(
-    (a, g) => ({
-      calls: a.calls + g.calls,
-      input: a.input + g.input_tokens_total,
-      output: a.output + g.output_tokens_total,
-      cached: a.cached + g.cache_read_total,
-    }),
-    { calls: 0, input: 0, output: 0, cached: 0 },
+    (a, g) => {
+      const price = priceFor(g.model);
+      const cost = price ? modelCost(price, g.input_tokens_total, g.cache_read_total, g.output_tokens_total) : 0;
+      return {
+        calls: a.calls + g.calls,
+        input: a.input + g.input_tokens_total,
+        output: a.output + g.output_tokens_total,
+        cached: a.cached + g.cache_read_total,
+        cost: a.cost + cost,
+        unpriced: a.unpriced + (price ? 0 : g.input_tokens_total),
+      };
+    },
+    { calls: 0, input: 0, output: 0, cached: 0, cost: 0, unpriced: 0 },
   );
   const cacheRatio = totals.input > 0 ? totals.cached / totals.input : 0;
   const shares = data ? weightedShares(data) : null;
@@ -189,7 +205,7 @@ export function CostCard() {
 
         {groups.length > 0 && (
           <>
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               <div className="rounded-md border border-border/70 px-3 py-2">
                 <dt className="text-muted-foreground text-xs">{t("Input tokens")}</dt>
                 <dd className="font-mono text-sm">{compact(totals.input)}</dd>
@@ -206,6 +222,10 @@ export function CostCard() {
                 <dt className="text-muted-foreground text-xs">{t("Cache hit")}</dt>
                 <dd className="font-mono text-sm">{percent(cacheRatio)}</dd>
               </div>
+              <div className="rounded-md border border-border/70 px-3 py-2">
+                <dt className="text-muted-foreground text-xs">{t("Estimated cost")}</dt>
+                <dd className="font-mono text-sm">{usd(totals.cost)}</dd>
+              </div>
             </dl>
 
             <div className="overflow-x-auto">
@@ -217,7 +237,8 @@ export function CostCard() {
                     <th className="py-1.5 pr-3 text-right font-normal">{t("Input tokens")}</th>
                     <th className="py-1.5 pr-3 text-right font-normal">{t("Share of input")}</th>
                     <th className="py-1.5 pr-3 text-right font-normal">{t("Cache hit")}</th>
-                    <th className="py-1.5 text-right font-normal">{t("Avg input per call")}</th>
+                    <th className="py-1.5 pr-3 text-right font-normal">{t("Avg input per call")}</th>
+                    <th className="py-1.5 text-right font-normal">{t("Cost")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -232,8 +253,15 @@ export function CostCard() {
                         {percent(totals.input > 0 ? g.input_tokens_total / totals.input : 0)}
                       </td>
                       <td className="py-1.5 pr-3 text-right font-mono text-xs">{percent(g.cache_read_ratio)}</td>
-                      <td className="py-1.5 text-right font-mono text-xs">
+                      <td className="py-1.5 pr-3 text-right font-mono text-xs">
                         {compact(g.calls > 0 ? g.input_tokens_total / g.calls : 0)}
+                      </td>
+                      <td className="py-1.5 text-right font-mono text-xs">
+                        {(() => {
+                          const price = priceFor(g.model);
+                          if (!price) return <span title={t("No rate for this model")}>—</span>;
+                          return usd(modelCost(price, g.input_tokens_total, g.cache_read_total, g.output_tokens_total));
+                        })()}
                       </td>
                     </tr>
                   ))}
@@ -281,11 +309,27 @@ export function CostCard() {
           </>
         )}
 
-        <p className="text-muted-foreground text-xs">
-          {t(
-            "Tokens are billed by your model provider at its own price. ARES shows the counts and does not convert them to money.",
+        <div className="flex flex-col gap-1.5 border-t pt-3">
+          <p className="text-muted-foreground text-xs">
+            {t(
+              "The cost is an estimate: it uses the rates below, per 1M tokens in US dollars, as published by the model provider. Your invoice stays the source of truth, and a provider price change needs a code update.",
+            )}
+          </p>
+          {totals.unpriced > 0 && (
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              {t("No rate for some models: {tokens} input tokens are left out of the total.", {
+                tokens: compact(totals.unpriced),
+              })}
+            </p>
           )}
-        </p>
+          <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px]">
+            {priceRows().map((p) => (
+              <li key={p.label}>
+                {p.label}: ${p.input} / ${p.cached} / ${p.output}
+              </li>
+            ))}
+          </ul>
+        </div>
       </CardContent>
     </Card>
   );
