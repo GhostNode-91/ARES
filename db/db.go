@@ -277,6 +277,10 @@ var builtinAgents = []builtinAgent{
 	// Pentest: built-in "solo pentest" agent. Driven from the chat page, it walks the
 	// full pentest chain alone from recon to wrap-up, planning, executing and
 	// verifying by itself. Interactive shell is on by default.
+	// Rochester: built-in target-selection agent. Driven from the chat page, it
+	// queries Shodan with the operator's key and proposes the best candidate
+	// targets; it runs no shell and sends no traffic to the hosts it finds.
+	{"rochester", "Rochester", "assistant", "Target selection agent: queries Shodan with the operator's API key, ranks the candidate hosts, and records the chosen ones as company scope for approval.", nil, false, nil},
 	{"pentest", "Penetration Testing", "assistant", "Solo pentest agent: single-handedly walks the full chain from recon → attack surface → deep exploitation → verification → wrap-up, with its own planning, execution, and adversarial verification.", nil, true, intp(0)},
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -70,6 +71,7 @@ func (s *Server) orchestrationTools() []actool.CoreTool {
 		s.toolListTasks(),
 		s.toolListLLMProfiles(),
 		s.toolSpawnTask(),
+		s.toolCreateTargetTask(),
 		s.toolPauseTask(),
 		s.toolGetTaskGraph(),
 		s.toolListTaskFindings(),
@@ -181,7 +183,16 @@ func (s *Server) delegateToTask(ctx context.Context, in json.RawMessage, pick fu
 // can manage goals and constraints on existing tasks via the same tool keys
 // without colliding with per-task MainAgent/Goals instances.
 func (s *Server) buildDomainReg() map[string]actool.CoreTool {
-	reg := buildDomainReg(s.m.Assets())
+	reg := buildDomainReg(s.m.Assets(), func(ctx context.Context) (string, error) {
+		if s.m.pg == nil {
+			return "", nil
+		}
+		v, ok, err := s.m.pg.GetSetting(settingShodanKey)
+		if err != nil || !ok {
+			return "", err
+		}
+		return v, nil
+	}, s.shodanCreditsLeft)
 	if reg == nil {
 		reg = make(map[string]actool.CoreTool)
 	}
@@ -394,6 +405,215 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 		})
 }
 
+// maxTargetTaskHosts caps the hosts one create_target_task call may carry: each
+// host costs one scope row and one write, and a caller that needs more should
+// declare the covering range instead.
+const maxTargetTaskHosts = 200
+
+// targetScopeKind reads one host of a create_target_task call into a scope kind
+// and the value to store: a CIDR keeps its prefix, an ip:port loses the port,
+// anything else is a hostname. ok is false for a value no scope row can hold.
+func targetScopeKind(v string) (kind, value string, ok bool) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", "", false
+	}
+	if strings.Contains(v, "/") {
+		if _, _, err := net.ParseCIDR(v); err != nil {
+			return "", v, false
+		}
+		return "cidr", v, true
+	}
+	host := v
+	if h, _, err := net.SplitHostPort(v); err == nil {
+		host = h
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return "ip", host, true
+	}
+	if host == "" || strings.ContainsAny(host, " \t,") || strings.Contains(host, ":") {
+		return "", v, false
+	}
+	return "subdomain", host, true
+}
+
+// targetTaskGoal writes the chosen hosts and the basis into the goal text. The
+// goal is what the planner and the objective generator read, so a goal without
+// the hosts left the operator to paste them by hand. The hosts always come from
+// the validated target lines, never from the model's wording.
+func targetTaskGoal(goal string, values []string, reason string) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(goal))
+	fmt.Fprintf(&b, "\n\nHosts in the task scope (%d):\n", len(values))
+	for _, v := range values {
+		b.WriteString("- ")
+		b.WriteString(v)
+		b.WriteString("\n")
+	}
+	if r := strings.TrimSpace(reason); r != "" {
+		b.WriteString("\nBasis for these hosts: ")
+		b.WriteString(r)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// targetTaskTitle writes a short host list after the task title, so the Tasks
+// page and the task header say which hosts the task covers.
+func targetTaskTitle(title string, values []string) string {
+	const shown = 6
+	var hosts []string
+	seen := map[string]bool{}
+	for _, v := range values {
+		h := v
+		if i := strings.LastIndex(h, ":"); i > 0 && !strings.Contains(h, "/") {
+			h = h[:i] // ip:port -> ip
+		}
+		if seen[h] {
+			continue
+		}
+		seen[h] = true
+		if len(hosts) < shown {
+			hosts = append(hosts, h)
+		}
+	}
+	out := strings.TrimSpace(title)
+	if len(hosts) == 0 {
+		return out
+	}
+	list := strings.Join(hosts, ", ")
+	if extra := len(seen) - len(hosts); extra > 0 {
+		list += fmt.Sprintf(", +%d more", extra)
+	}
+	if out == "" {
+		return list
+	}
+	return out + " — " + list
+}
+
+// toolCreateTargetTask turns the hosts a target-selection run chose into a
+// running task: it creates the task, writes every host into that task's own
+// scope, then launches the engine. The scope rows go through
+// AddAgentTaskScope, so the task's agent_scope_auto_approve switch (on by
+// default) decides whether the sandbox egress proxy may reach them at once;
+// the target gate and the asset block rules still apply to every call. Before
+// this tool an operator had to copy the chosen hosts into the UI, approve them
+// and create the task by hand before any work could start.
+func (s *Server) toolCreateTargetTask() actool.CoreTool {
+	return wrTool("create_target_task",
+		"Create a task for the hosts you selected and start it now. Write the hosts that should be tested, one per line: an IP, an ip:port or a hostname (at most 200; declare the covering CIDR instead of many addresses).\n"+
+			"The hosts are written into the new task's own scope, so its sandbox reaches them without a per-host operator click while the task's scope consent switch is on (default on); block rules and the target gate still apply.\n"+
+			"Use one call per group of hosts that share a goal, and state the evidence in reason.",
+		objSchema(map[string]any{
+			"description": strParam("short task title"),
+			"goal":        strParam("what to achieve on these hosts"),
+			"targets":     strParam("hosts, one per line: ip / ip:port / cidr / hostname"),
+			"reason":      strParam("why these hosts: the evidence (Shodan query, product, CVE)"),
+		}, "description", "goal", "targets", "reason"),
+		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				Description string `json:"description"`
+				Goal        string `json:"goal"`
+				Targets     string `json:"targets"`
+				Reason      string `json:"reason"`
+			}
+			_ = json.Unmarshal(in, &a)
+			a.Description, a.Goal = strings.TrimSpace(a.Description), strings.TrimSpace(a.Goal)
+			if a.Goal == "" {
+				return actool.Errorf("goal is required"), nil
+			}
+			if a.Description == "" {
+				a.Description = a.Goal
+			}
+			if s.m.Assets() == nil {
+				return actool.Errorf("create_target_task is not available: the asset store is not initialized"), nil
+			}
+			if a.Reason == "" {
+				a.Reason = "selected by the target-selection agent"
+			}
+			// Every host is read before the task exists: a bad line is reported
+			// without leaving an empty task behind.
+			var (
+				kinds  []string
+				values []string
+				bad    []string
+				seen   = map[string]bool{}
+			)
+			for _, line := range strings.Split(a.Targets, "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					continue
+				}
+				kind, value, ok := targetScopeKind(line)
+				if !ok {
+					bad = append(bad, line)
+					continue
+				}
+				key := kind + "|" + strings.ToLower(value)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				kinds, values = append(kinds, kind), append(values, value)
+			}
+			if len(bad) > 0 {
+				return actool.Errorf("not a host: " + strings.Join(bad, ", ") + ". Write one ip, ip:port, cidr or hostname per line; nothing was created."), nil
+			}
+			if len(values) == 0 {
+				return actool.Errorf("targets is empty: write one host per line"), nil
+			}
+			if len(values) > maxTargetTaskHosts {
+				return actool.Errorf(fmt.Sprintf("%d hosts in one call, at most %d: declare the covering CIDR instead", len(values), maxTargetTaskHosts)), nil
+			}
+			// The hosts and the evidence go into the task title and goal: the
+			// operator reads the coverage there, and the planner and the
+			// objective generator work from the same text.
+			title, goal := targetTaskTitle(a.Description, values), targetTaskGoal(a.Goal, values, a.Reason)
+			// The gate stays on: the scope rows widen the address space, they never
+			// remove the block rules or the per-target checks of the task.
+			gateOn := true
+			t, err := s.m.CreateTaskWithOptions(title, goal, db.TaskCreateOptions{Name: title, TargetGate: &gateOn})
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			tid, err := strconv.ParseInt(t.ID, 10, 64)
+			if err != nil || tid <= 0 {
+				return actool.Errorf("task created with an unreadable id: " + t.ID), nil
+			}
+			var approved int
+			for i, value := range values {
+				ts, err := s.m.Assets().AddAgentTaskScope(tid, kinds[i], value, a.Reason, "agent")
+				if err != nil {
+					return actool.Errorf(fmt.Sprintf("task %s created, but scope row %s failed: %v", t.ID, value, err)), nil
+				}
+				if ts.ApprovedByOperator {
+					approved++
+				}
+			}
+			s.launchTask(t, title+" "+a.Goal, true)
+			// message is the line the agent can repeat to the operator without
+			// reading the JSON: which task, how many hosts, and which hosts still
+			// wait for an operator click before the sandbox may reach them.
+			pending := len(values) - approved
+			message := fmt.Sprintf("Task #%s \"%s\" created and started with %d host(s).", t.ID, title, len(values))
+			if pending == 0 {
+				message += " The new task's scope is approved, so its sandbox may reach them now."
+			} else if approved == 0 {
+				message += fmt.Sprintf(" The %d host(s) wait for approval in the task scope before the sandbox may reach them.", pending)
+			} else {
+				message += fmt.Sprintf(" %d host(s) are approved, %d wait for approval in the task scope.", approved, pending)
+			}
+			return jsonResult(map[string]any{
+				"task_id":          t.ID,
+				"task_url":         "/function/tasks/detail?id=" + t.ID,
+				"started":          true,
+				"scope_rows":       len(values),
+				"scope_approved":   approved,
+				"scope_unapproved": pending,
+				"message":          message,
+			})
+		})
+}
+
 func (s *Server) toolPauseTask() actool.CoreTool {
 	return wrTool("pause_task", "Pause the given task (stops its planner/worker loops).",
 		objSchema(map[string]any{"task_id": strParam("the id of the task to pause")}, "task_id"),
@@ -590,8 +810,13 @@ func (s *Server) seedOrchestrationTools() {
 	for _, t := range s.orchestrationTools() {
 		schema, _ := json.Marshal(t.InputSchema())
 		bindings := autoAgents
-		if t.Name() == "bind_finding_traffic" {
+		switch t.Name() {
+		case "bind_finding_traffic":
 			bindings = json.RawMessage(`["reporter"]`)
+		case "create_target_task":
+			// Turning chosen hosts into a running task belongs to the
+			// target-selection agent; Auto dispatches with spawn_task.
+			bindings = json.RawMessage(`["rochester"]`)
 		}
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, bindings)
 	}
@@ -614,6 +839,7 @@ func (s *Server) seedOrchestrationTools() {
 	s.seedPlannerDefaultBindings()
 	s.seedPlannerListAssetsBinding()
 	s.seedCompanyScopeRebind()
+	s.seedRochesterBindings()      // search_shodan + scope tools onto the target-selection agent (one-time)
 	s.seedWorkerReadToolsUnbind()  // list_facts/list_companies/list_worker_traces unbound from worker's defaults (one-time)
 	s.seedWorkerReadbackRebind()   // repairs an old migration's wrong removal: re-binds search_all_worker_traces/get_worker_trace/node_detail back onto worker (one-time)
 	s.seedTaskCredentialBindings() // save/list_task_credential onto worker + pentest (one-time, #3)
@@ -1076,6 +1302,23 @@ func (s *Server) seedCompanyScopeRebind() {
 	}
 	if err := s.m.pg.RemoveAgentFromTool("worker", "add_company_scope"); err != nil {
 		log.Printf("[worker] failed to unbind add_company_scope: %v", err)
+		return
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
+}
+
+// seedRochesterBindings gives the built-in target-selection agent its default
+// tools ONCE on existing DBs (guarded by a settings flag). Fresh DBs already get
+// them from RochesterTools(). add_company_scope and list_* rows already exist,
+// so this only appends "rochester" to their agent lists, exactly like the other
+// rebind seeds; a user who later re-binds rochester is not overridden.
+func (s *Server) seedRochesterBindings() {
+	const flag = "rochester_bindings_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	if err := s.m.pg.AddAgentToToolBinding("rochester", []string{"search_shodan", "add_company_scope", "list_companies", "list_assets"}); err != nil {
+		log.Printf("[rochester] default tool bindings failed: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")

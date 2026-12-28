@@ -986,11 +986,19 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "PUT /api/chat-bridges/{kind}", perm.Authenticated, s.chatBridgeSave)
 	s.handle(mux, "POST /api/chat-bridges/{kind}/test", perm.Authenticated, s.chatBridgeTest)
 	s.handle(mux, "POST /api/settings/web-search/test", perm.Authenticated, s.testWebSearch)
+
+	// passive target search (Shodan)
+	s.handle(mux, "GET /api/target-search/config", perm.Authenticated, s.targetSearchConfig)
+	s.handle(mux, "PUT /api/target-search/config", perm.Authenticated, s.targetSearchSaveKey)
+	s.handle(mux, "POST /api/target-search/search", perm.Authenticated, s.targetSearchRun)
 	s.handle(mux, "GET /api/report", perm.Authenticated, s.getReport)
 	s.handle(mux, "GET /api/chat/mentions", perm.Authenticated, s.searchChatMentions)
 	s.handle(mux, "POST /api/chat", perm.Authenticated, s.chat)
 	s.handle(mux, "POST /api/chat/upload", perm.Authenticated, s.chatUpload) // upload method 1: files land in uploads/ under the conversation/task work dir
 	s.handle(mux, "GET /api/tasks/{id}/chat/status", perm.Authenticated, s.taskChatStatus)
+	s.handle(mux, "POST /api/tasks/{id}/goldsaver", perm.Authenticated, s.goldsaverChat)
+	s.handle(mux, "GET /api/tasks/{id}/goldsaver/status", perm.Authenticated, s.goldsaverStatus)
+	s.handle(mux, "POST /api/tasks/{id}/goldsaver/stop", perm.Authenticated, s.goldsaverStop)
 	s.handle(mux, "POST /api/tasks/{id}/chat/stop", perm.Authenticated, s.stopChat)
 
 	// --- Admin API (PostgreSQL data source; new database & admin console plan) ---
@@ -2331,7 +2339,10 @@ func (s *Server) taskScopeList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"scope": rows})
+	// The switch that turns the agent's own scope additions into approved scope
+	// travels with the rows it governs, so the card shows the live value.
+	autoApprove, _ := as.AgentScopeAutoApprove(taskID)
+	writeJSON(w, 200, map[string]any{"scope": rows, "agent_scope_auto_approve": autoApprove})
 }
 
 func (s *Server) taskScopeAdd(w http.ResponseWriter, r *http.Request) {
@@ -3296,6 +3307,9 @@ func parseActivitySession(sess string) (db.ActivitySessionFilter, bool) {
 		return db.ActivitySessionFilter{Main: true, MainSeg: &seg}, true
 	case sess == "plan":
 		return db.ActivitySessionFilter{Worker: "planner"}, true
+	case sess == "gold":
+		// Goldsaver's own session: the vault keeper's turns for this task.
+		return db.ActivitySessionFilter{Worker: "goldsaver"}, true
 	case strings.HasPrefix(sess, "intent:"):
 		id, err := strconv.ParseInt(strings.TrimPrefix(sess, "intent:"), 10, 64)
 		if err != nil {

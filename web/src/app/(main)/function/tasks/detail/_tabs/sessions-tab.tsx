@@ -11,6 +11,7 @@ import {
   CircleXIcon,
   ClockIcon,
   HistoryIcon,
+  KeyRoundIcon,
   Loader2Icon,
   PaperclipIcon,
   PauseIcon,
@@ -127,6 +128,7 @@ function workerMessageCharCount(value: string): number {
 function sessionKeyOf(a: Activity): string {
   if (a.worker === "system" || a.kind === "llm_switch" || a.kind === "llm_failover") return "system";
   if (a.worker === "mainagent") return `main:${a.main_seg ?? 0}`; // one key per conversation segment
+  if (a.worker === "goldsaver") return "gold";
   if (a.worker === "planner") return "plan";
   if (a.intent_id) return `intent:${a.intent_id}`;
   return "unknown";
@@ -189,6 +191,7 @@ TokenMetrics.displayName = "TokenMetrics";
 const roleMeta = {
   mainagent: { label: t("Main Agent"), icon: UserIcon },
   planner: { label: t("Planner"), icon: BrainIcon },
+  goldsaver: { label: t("Goldsaver"), icon: KeyRoundIcon },
   worker: { label: t("Workers"), icon: RadioIcon },
   system: { label: t("System audit"), icon: HistoryIcon },
 } as const;
@@ -228,6 +231,20 @@ const PLANNER_SESSION: Session = {
   last_activity: "",
 };
 
+// Goldsaver is the task's vault keeper: a fixed, interactive session like the main
+// agent's, whose transcript is every activity with worker="goldsaver". One job:
+// record the sensitive, high-value data (accounts, keys, tokens) in the task's
+// store, so the planner never has to re-judge what is worth keeping.
+const GOLDSAVER_ID = "s-gold";
+const GOLDSAVER_SESSION: Session = {
+  id: GOLDSAVER_ID,
+  role: "goldsaver",
+  title: t("Goldsaver · sensitive data of this task"),
+  status: "running",
+  live: true,
+  last_activity: "",
+};
+
 // LLM provider switches are task-level audit events rather than agent output. The
 // history endpoint has no "system" filter, so this fixed session is populated by
 // scanning the generic incremental activity endpoint and then tailed by task SSE.
@@ -245,6 +262,7 @@ const SYSTEM_SESSION: Session = {
 function keyForSession(s: Session): string {
   if (s.role === "mainagent") return `main:${s.seg ?? 0}`;
   if (s.role === "planner") return "plan";
+  if (s.role === "goldsaver") return "gold";
   if (s.role === "system") return "system";
   return `intent:${s.intent_id}`;
 }
@@ -1030,6 +1048,9 @@ export function SessionsTab({
   );
   const currentMainKey = mainSessionKey(currentSeg);
   const plannerLive = recentLive("plan");
+  // Goldsaver is live only while its own transcript grows; a fixed live flag would
+  // keep the spinner, the badge and "Live streaming…" on forever between turns.
+  const goldsaverLive = recentLive("gold");
 
   // Which main segment is streaming RIGHT NOW. A main turn is serialized per task, so at
   // most one segment is live. Gate on the real running flag (sending / mainChatRunning)
@@ -1072,15 +1093,22 @@ export function SessionsTab({
   );
 
   const sessions = React.useMemo(() => {
-    const items = [...mainSessions, { ...PLANNER_SESSION, live: plannerLive }, ...workerSessions, SYSTEM_SESSION];
+    const items = [
+      ...mainSessions,
+      { ...PLANNER_SESSION, live: plannerLive },
+      { ...GOLDSAVER_SESSION, live: goldsaverLive },
+      ...workerSessions,
+      SYSTEM_SESSION,
+    ];
     const located = focusSession ?? retainedSession;
     if (located && !items.some((s) => s.id === located.id)) items.push(located);
     return items;
-  }, [mainSessions, workerSessions, plannerLive, focusSession, retainedSession]);
+  }, [mainSessions, workerSessions, plannerLive, goldsaverLive, focusSession, retainedSession]);
 
   const grouped = {
     mainagent: sessions.filter((s) => s.role === "mainagent"),
     planner: sessions.filter((s) => s.role === "planner"),
+    goldsaver: sessions.filter((s) => s.role === "goldsaver"),
     worker: sessions.filter((s) => s.role === "worker"),
     system: sessions.filter((s) => s.role === "system"),
   };
@@ -1094,8 +1122,11 @@ export function SessionsTab({
         : null,
   );
   const isMain = active.role === "mainagent";
+  const isGold = active.role === "goldsaver";
   const isPlanner = active.role === "planner";
   const isSystem = active.role === "system";
+  // Both the main agent and Goldsaver are interactive: they answer a human turn.
+  const isChat = isMain || isGold;
   const activeKey = keyForSession(active);
   const activeState = store[activeKey];
   // A main turn is serialized per task (chat lock), so "busy" is task-wide: while any
@@ -1107,6 +1138,10 @@ export function SessionsTab({
   const activeSettled =
     !!activeLast && (activeLast.kind === "result" || (activeLast.kind === "text" && activeLast.is_error));
   const mainBusy = isMain && (sending || (!activeSettled && (mainChatRunning ?? recentLive(activeKey))));
+  // Goldsaver has no separate status poll: its turn is live while its own
+  // transcript keeps growing and the composer has an unacknowledged send.
+  const goldBusy = isGold && (sending || (!activeSettled && recentLive(activeKey)));
+  const chatBusy = isMain ? mainBusy : goldBusy;
   // In the collapsed state (mobile) the title bar replaces the whole list: it shows the current session name + the total unread of other sessions,
   // otherwise once collapsed you neither know which session you are viewing nor see new messages elsewhere.
   const activeDisplayTitle = (active.role === "worker" ? sessionMeta.get(active.id)?.title : "") || active.title;
@@ -1160,7 +1195,7 @@ export function SessionsTab({
     // persisted+broadcast by the backend BEFORE it returns, so it arrives over the
     // same SSE stream (worker="mainagent") as every agent step — no client-side
     // optimistic echo, hence no fabricated seq that could collide with real DB ids.
-    if (isMain) return items;
+    if (isChat) return items;
     if (isPlanner || isSystem) return items;
     // Worker session: the intent leads the transcript as a right-aligned "user"-style
     // message (the task handed to this worker), followed by its execution steps.
@@ -1176,6 +1211,7 @@ export function SessionsTab({
     };
     return [intentMsg, ...items];
   }, [
+    isChat,
     isMain,
     isPlanner,
     isSystem,
@@ -1315,13 +1351,27 @@ export function SessionsTab({
   function stop() {
     if (stopping) return;
     dispatch({ type: "request/started", key: "stop" });
-    void api.stopChat(taskId).finally(() => dispatch({ type: "request/finished", key: "stop" }));
+    const call = isGold ? api.goldsaverStop(taskId) : api.stopChat(taskId);
+    void call.finally(() => dispatch({ type: "request/finished", key: "stop" }));
   }
 
   function send() {
     const text = input.trim();
     const atts = attachments;
     if (side.handleCommand(text, () => dispatch({ type: "inputChanged", input: "" }))) return;
+    // Goldsaver takes text only: it stores what it is told, it cannot open a file.
+    if (isGold) {
+      if (!text || sending || goldBusy) return;
+      dispatch({ type: "messageSendStarted" });
+      api
+        .goldsaverChat(taskId, text)
+        .catch((e) => {
+          dispatch({ type: "messageSendFailed", input: text, attachments: [] });
+          toast.error(t("Send failed: {error}", { error: (e as Error).message || t("please retry later") }));
+        })
+        .finally(() => dispatch({ type: "request/finished", key: "send" }));
+      return;
+    }
     if ((!text && atts.length === 0) || sending || mainBusy) return;
     // No optimistic echo: the backend persists+broadcasts the human turn before it
     // returns, so it streams back over SSE (worker="mainagent") with its real DB
@@ -1482,7 +1532,7 @@ export function SessionsTab({
             )}
           >
             <div className="flex w-full flex-col gap-3 p-2">
-              {(["mainagent", "planner", "system", "worker"] as const).map((role) => {
+              {(["mainagent", "planner", "goldsaver", "system", "worker"] as const).map((role) => {
                 const items = grouped[role];
                 if (!items.length) return null;
                 const Meta = roleMeta[role];
@@ -1666,7 +1716,7 @@ export function SessionsTab({
                     {formatDurationMs(runDuration)}
                   </span>
                 )}
-                {isMain && <span>{t("Interactive")}</span>}
+                {isChat && <span>{t("Interactive")}</span>}
               </div>
             </div>
             {(() => {
@@ -1737,7 +1787,7 @@ export function SessionsTab({
                     activity={activity}
                     live={active.live}
                     taskId={taskId}
-                    chat={isMain}
+                    chat={isChat}
                     focusedSeq={focusHistory.ready ? approvalFocus.state?.source?.seq : undefined}
                   />
                 ) : (
@@ -1746,12 +1796,16 @@ export function SessionsTab({
                       ? t(
                           "No conversation yet. Message the main agent below to steer exploration or step into the flow.",
                         )
-                      : t("No activity records.")}
+                      : isGold
+                        ? t(
+                            "Nothing in the vault yet. Give Goldsaver an account, a key, a token or a secret below and it records it for this task.",
+                          )
+                        : t("No activity records.")}
                   </div>
                 )}
               </div>
             </ScrollArea>
-            {isMain ? (
+            {isChat ? (
               <div className="border-t p-3">
                 {attachments.length > 0 && (
                   <div className="mb-2 flex flex-wrap gap-1.5">
@@ -1787,11 +1841,15 @@ export function SessionsTab({
                   <MentionTextarea
                     inputGroup
                     rows={1}
-                    aria-label={t("Message the main agent")}
+                    aria-label={isGold ? t("Message Goldsaver") : t("Message the main agent")}
                     placeholder={
-                      mainBusy
-                        ? t("The main agent is running; type /btw to ask a side question…")
-                        : t("Message the main agent; @ to reference findings, assets, and more…")
+                      isGold
+                        ? goldBusy
+                          ? t("Goldsaver is recording; wait a moment…")
+                          : t("Give Goldsaver an account, a key, a token or a secret; it records it for this task…")
+                        : mainBusy
+                          ? t("The main agent is running; type /btw to ask a side question…")
+                          : t("Message the main agent; @ to reference findings, assets, and more…")
                     }
                     value={input}
                     disabled={sending}
@@ -1808,18 +1866,19 @@ export function SessionsTab({
                       size="icon-xs"
                       variant="ghost"
                       onClick={() => fileInputRef.current?.click()}
-                      disabled={mainBusy || uploading}
+                      disabled={chatBusy || uploading}
+                      hidden={isGold}
                       title={t("Upload file")}
                       aria-label={t("Upload file")}
                     >
                       {uploading ? <Loader2Icon className="animate-spin" /> : <PaperclipIcon />}
                     </InputGroupButton>
-                    {mainBusy && isBtwCommand(input) && (
+                    {chatBusy && isBtwCommand(input) && (
                       <InputGroupButton size="icon-xs" onClick={send} aria-label={t("Send side question")}>
                         <ArrowUpIcon />
                       </InputGroupButton>
                     )}
-                    {mainBusy ? (
+                    {chatBusy ? (
                       <InputGroupButton
                         className="ml-auto"
                         size="icon-xs"

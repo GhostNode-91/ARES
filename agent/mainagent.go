@@ -105,6 +105,8 @@ Do not fabricate findings; answer only from real data returned by tools.`
 
 func mainAgentSystem(goal, dataDir, _ string) string {
 	body := renderSystem("mainagent", mainAgentDefaultTmpl, MainVars{Goal: goal, DataDir: dataDir, Now: nowStr()})
+	// Code-owned: the CVE databases are readable even out of scope.
+	body += researchSourcesBlock()
 	return body + untrustedContentTail(body)
 }
 

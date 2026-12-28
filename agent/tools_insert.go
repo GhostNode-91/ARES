@@ -493,8 +493,11 @@ func (t *ToolSet) addCompanyScope() actool.CoreTool {
 }
 
 // taskScopeLabel is the honest description of task_scope while the RoE is not back:
-// it drives coverage and asset filters, and nothing enforces it on tool calls.
-const taskScopeLabel = "coverage scope, not enforced"
+// it drives coverage and asset filters, and nothing enforces it on tool calls. The
+// sandbox egress proxy is the exception: in sandbox mode it allows a host only when
+// an operator-approved scope row names it, so an agent-added row reaches a worker
+// only after the operator approves it in the task overview.
+const taskScopeLabel = "coverage scope; the sandbox egress proxy still needs operator approval"
 
 // addTaskScope lets the plan agent add test scope to THE CURRENT TASK — the coverage
 // denominator (coverage scope, not enforced). Worker discoveries are auto-scoped
@@ -538,7 +541,9 @@ func (t *ToolSet) addTaskScope() actool.CoreTool {
 			var added []map[string]any
 			errs := map[string]string{}
 			for i, e := range items {
-				ts, err := t.as.AddAgentScope(t.taskID, strings.TrimSpace(e.Kind), e.Value, a.Reason, "agent")
+				// The task's agent_scope_auto_approve switch decides whether this row
+				// grants sandbox egress at once or stays coverage-only.
+				ts, err := t.as.AddAgentTaskScope(t.taskID, strings.TrimSpace(e.Kind), e.Value, a.Reason, "agent")
 				if err != nil {
 					errs[strconv.Itoa(i)] = err.Error()
 					continue
@@ -793,6 +798,7 @@ func (t *ToolSet) AllDomainTools() []actool.CoreTool {
 	seen := map[string]bool{}
 	var out []actool.CoreTool
 	all := append(append(t.MainAgentTools(), t.PlannerTools()...), t.WorkerTools()...)
+	all = append(all, t.RochesterTools()...)
 	for _, tool := range all {
 		if !seen[tool.Name()] {
 			seen[tool.Name()] = true

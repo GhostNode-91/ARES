@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/researchsources"
 )
 
 // Block codes of the gate decision. Like the codes of a target request they
@@ -74,7 +75,17 @@ func (s dbTargetStore) EgressGrants(scope db.TargetScopeRef) ([]db.ScopeEgress, 
 	if scope.TaskID == 0 {
 		return nil, nil // a conversation scope has no task egress grants
 	}
-	return s.d.TaskEgressGrants(scope.TaskID)
+	grants, err := s.d.TaskEgressGrants(scope.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	// The public vulnerability databases the sandbox allowlist accepts without
+	// an operator decision (researchsources) must not open a gate prompt either:
+	// the gate would hold a call the proxy is about to allow.
+	for _, d := range researchsources.Domains() {
+		grants = append(grants, db.ScopeEgress{Kind: "domain", Value: d})
+	}
+	return grants, nil
 }
 
 func (s dbTargetStore) Exemptions() ([]db.TargetExemption, string, error) {

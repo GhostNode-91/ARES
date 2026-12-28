@@ -504,17 +504,25 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 	// Recreate proxy if missing or scope changed.
 	if tc.proxyID == "" || tc.scopeHash != sh {
 		b.removeContainer(ctx, proxyName)
+		proxyEnv := []string{
+			"ARTEX_TASK_ID=" + taskID,
+			"ARTEX_SCOPE_DOMAINS=" + strings.Join(scopeDomains, ","),
+			"ARTEX_SCOPE_CIDRS=" + strings.Join(scopeCIDRs, ","),
+			fmt.Sprintf("ARTEX_PROXY_PORT=%d", DefaultProxyPort),
+			fmt.Sprintf("ARTEX_SOCKS_PORT=%d", DefaultSocksPort),
+			"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
+		}
+		// The proxy builds its policy itself, so the packaged research-source list
+		// lives in its image and only an explicit override has to cross the boundary:
+		// without this, ARTEX_RESEARCH_SOURCES set on the runner would never reach the
+		// container that enforces it.
+		if v := strings.TrimSpace(os.Getenv("ARTEX_RESEARCH_SOURCES")); v != "" {
+			proxyEnv = append(proxyEnv, "ARTEX_RESEARCH_SOURCES="+v)
+		}
 		proxySpec := map[string]any{
 			"Image": b.cfg.ProxyImage,
 			"User":  fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
-			"Env": []string{
-				"ARTEX_TASK_ID=" + taskID,
-				"ARTEX_SCOPE_DOMAINS=" + strings.Join(scopeDomains, ","),
-				"ARTEX_SCOPE_CIDRS=" + strings.Join(scopeCIDRs, ","),
-				fmt.Sprintf("ARTEX_PROXY_PORT=%d", DefaultProxyPort),
-				fmt.Sprintf("ARTEX_SOCKS_PORT=%d", DefaultSocksPort),
-				"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
-			},
+			"Env":   proxyEnv,
 			"Labels": map[string]string{
 				LabelTask:      taskID,
 				LabelComponent: ComponentProxy,

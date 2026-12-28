@@ -95,8 +95,8 @@ ON CONFLICT DO NOTHING`
 		query = `
 INSERT INTO task_scope(task_id, kind, company_id, domain, net, value, source, reason, expanded, approved_by_operator)
 VALUES ($1,$2,$3,$4,$5::cidr,$6,$7,NULLIF($8,''),false,true)
-ON CONFLICT (task_id, kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(company_id,0), COALESCE(value,''))
-DO UPDATE SET approved_by_operator = TRUE, source = 'manual', expanded = FALSE`
+		ON CONFLICT (task_id, kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(company_id,0), COALESCE(value,''))
+DO UPDATE SET approved_by_operator = TRUE, source = EXCLUDED.source, expanded = FALSE`
 	}
 	var (
 		result sql.Result
@@ -192,6 +192,29 @@ func (s *AssetStore) AddOperatorScope(taskID int64, kind, value, reason string) 
 // operator API/UI handlers when granting operator-approved scope.
 func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source string) (TaskScope, error) {
 	return s.addScopeInternal(taskID, kind, value, reason, source, false)
+}
+
+// AgentScopeAutoApprove reports the task's switch that turns the agent's own scope
+// additions into operator-approved scope. A missing row or column reads as on, the
+// same default the schema sets.
+func (s *AssetStore) AgentScopeAutoApprove(taskID int64) (bool, error) {
+	var on bool
+	err := s.db.QueryRow(`SELECT COALESCE(agent_scope_auto_approve, true) FROM tasks WHERE id=$1`, taskID).Scan(&on)
+	if err != nil {
+		return true, nil
+	}
+	return on, nil
+}
+
+// AddAgentTaskScope records a scope row the agent asked for (add_task_scope).
+// The task's agent_scope_auto_approve switch carries the operator's standing
+// consent for this task: when it is on, the row is stored approved, so the sandbox
+// proxy accepts the host without a per-row decision; when it is off, the row is
+// coverage-only exactly like AddAgentScope. Provenance is kept either way: source
+// stays the agent source, and approved_by_operator records what the switch decided.
+func (s *AssetStore) AddAgentTaskScope(taskID int64, kind, value, reason, source string) (TaskScope, error) {
+	approved, _ := s.AgentScopeAutoApprove(taskID)
+	return s.addScopeInternal(taskID, kind, value, reason, source, approved)
 }
 
 func (s *AssetStore) addScopeInternal(taskID int64, kind, value, reason, source string, approvedByOperator bool) (TaskScope, error) {

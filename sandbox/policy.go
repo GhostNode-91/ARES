@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Autumn-27/artex/researchsources"
 )
 
 // Metadata and reserved private prefixes denied by default unless explicitly
@@ -141,12 +143,18 @@ func NewEgressPolicy(taskID string, domains, cidrs []string, logger *EgressLogge
 		TaskID: taskID,
 		Logger: logger,
 	}
-	for _, d := range domains {
+	// The public vulnerability databases are part of every allowlist: a task
+	// reads them to build a finding, and they are not part of the audited scope
+	// (researchsources). They are added here, where the policy is built, so the
+	// stored scope stays exactly what the operator approved.
+	seen := map[string]bool{}
+	for _, d := range append(append([]string{}, domains...), researchsources.Domains()...) {
 		d = strings.ToLower(strings.TrimSpace(d))
 		d = strings.TrimPrefix(d, "*.")
 		d = strings.TrimPrefix(d, ".")
 		d = strings.TrimSuffix(d, ".")
-		if d != "" {
+		if d != "" && !seen[d] {
+			seen[d] = true
 			p.Domains = append(p.Domains, d)
 		}
 	}

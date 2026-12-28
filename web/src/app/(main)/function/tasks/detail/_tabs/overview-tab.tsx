@@ -110,6 +110,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const { rows: scope } = state.scope;
   const { pending: scopeBusy, error: scopeErr } = state.requests.scope;
   const { kind: scopeKind, value: scopeValueInput } = state.scope.form;
+  // The task's switch that turns the agent's own scope additions into approved
+  // scope. undefined until the scope read returns, so the switch never guesses.
+  const [scopeAutoApprove, setScopeAutoApprove] = React.useState<boolean | undefined>(undefined);
   // Goal management: goal list + add form + inline edit state.
   const { items: goals } = state.goals;
   const { pending: goalBusy, error: goalErr } = state.requests.goals;
@@ -134,6 +137,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     try {
       const resp = await api.taskScope(taskId);
       dispatch({ type: "scopeLoaded", rows: resp.scope });
+      setScopeAutoApprove(typeof resp.agent_scope_auto_approve === "boolean" ? resp.agent_scope_auto_approve : undefined);
     } catch {
       // Ignore: without an asset store the endpoint 503s and the scope card stays empty
     }
@@ -274,12 +278,56 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     }
   };
 
+  const toggleScopeAutoApprove = async (next: boolean) => {
+    dispatch({ type: "request/started", key: "scope" });
+    try {
+      await api.setTaskAgentScopeAutoApprove(taskId, next);
+      await loadScope();
+    } catch (e) {
+      dispatch({ type: "request/failed", key: "scope", error: e instanceof Error ? e.message : t("Failed to save") });
+    } finally {
+      dispatch({ type: "request/finished", key: "scope" });
+    }
+  };
+
   const removeScope = async (row: TaskScopeRow) => {
     dispatch({ type: "scopeRemoved", id: row.id });
     try {
       await api.deleteTaskScope(taskId, row.id);
     } catch {
       await loadScope(); // delete failed: re-fetch to restore
+    }
+  };
+
+  // A row the agent or the asset hook added is coverage-only: the sandbox egress
+  // proxy allows a host only when an operator-approved row names it. Approving a
+  // row here re-adds it through the operator scope API, which promotes the same
+  // row (same key) to approved_by_operator=true instead of storing a duplicate.
+  const pendingScopeRows = scope.filter((r) => r.task_id.toString() === taskId && r.approved_by_operator === false);
+
+  const approveScopeRow = async (row: TaskScopeRow) => {
+    dispatch({ type: "request/started", key: "scope" });
+    try {
+      await api.addTaskScope(taskId, row.kind, scopeValue(row), row.reason || t("Approved from the task overview"));
+      await loadScope();
+    } catch (e) {
+      dispatch({ type: "request/failed", key: "scope", error: e instanceof Error ? e.message : t("Failed to add") });
+    } finally {
+      dispatch({ type: "request/finished", key: "scope" });
+    }
+  };
+
+  const approveAllScope = async () => {
+    dispatch({ type: "request/started", key: "scope" });
+    try {
+      for (const row of pendingScopeRows) {
+        await api.addTaskScope(taskId, row.kind, scopeValue(row), row.reason || t("Approved from the task overview"));
+      }
+      await loadScope();
+    } catch (e) {
+      dispatch({ type: "request/failed", key: "scope", error: e instanceof Error ? e.message : t("Failed to add") });
+    } finally {
+      dispatch({ type: "request/finished", key: "scope" });
     }
   };
 
@@ -821,9 +869,31 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             <span className="text-muted-foreground text-xs font-normal">
               {t("(coverage scope, not enforced, {count} in total)", { count: scope.length })}
             </span>
+            {pendingScopeRows.length > 0 && (
+              <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-normal text-amber-600 text-xs">
+                {t("{count} waiting for approval", { count: pendingScopeRows.length })}
+              </span>
+            )}
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          {/* Agent auto-approval: the operator's standing consent for this task. */}
+          <div className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-2 text-sm">
+            <Switch
+              id={`task-scope-auto-approve-${taskId}`}
+              checked={scopeAutoApprove === true}
+              disabled={scopeBusy || scopeAutoApprove === undefined}
+              onCheckedChange={(checked) => void toggleScopeAutoApprove(checked)}
+            />
+            <label htmlFor={`task-scope-auto-approve-${taskId}`} className="cursor-pointer font-medium">
+              {t("Auto-approve the scope the agent adds")}
+            </label>
+            <span className="text-muted-foreground text-xs">
+              {t(
+                "On: hosts the agent names with add_task_scope are approved at once, and the sandbox can reach them. Off: they stay coverage-only until you approve them.",
+              )}
+            </span>
+          </div>
           {/* Add form */}
           <div className="flex flex-wrap items-center gap-2">
             <NativeSelect
@@ -869,6 +939,11 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             >
               <PlusIcon className="size-3.5" /> {t("Add")}
             </Button>
+            {pendingScopeRows.length > 0 && (
+              <Button size="sm" variant="secondary" disabled={scopeBusy} onClick={() => void approveAllScope()}>
+                <ShieldCheckIcon className="size-3.5" /> {t("Approve all ({count})", { count: pendingScopeRows.length })}
+              </Button>
+            )}
             {scopeErr && <span className="text-xs text-red-500">{scopeErr}</span>}
           </div>
           {/* Scope list */}
@@ -882,14 +957,27 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                   <span className="min-w-0 flex-1 truncate font-mono text-xs">{scopeValue(row)}</span>
                   <span className="text-muted-foreground shrink-0 text-xs">{SCOPE_SOURCE_LABELS[row.source]}</span>
                   {row.task_id.toString() === taskId ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 shrink-0 px-1.5"
-                      onClick={() => void removeScope(row)}
-                    >
-                      <Trash2Icon className="size-3.5 text-red-500" />
-                    </Button>
+                    <>
+                      {row.approved_by_operator === false && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 shrink-0 px-1.5 text-xs"
+                          disabled={scopeBusy}
+                          onClick={() => void approveScopeRow(row)}
+                        >
+                          <CheckIcon className="size-3.5 text-emerald-500" /> {t("Approve")}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 shrink-0 px-1.5"
+                        onClick={() => void removeScope(row)}
+                      >
+                        <Trash2Icon className="size-3.5 text-red-500" />
+                      </Button>
+                    </>
                   ) : (
                     <span className="text-muted-foreground shrink-0 text-xs">{t("Inherited")}</span>
                   )}
@@ -899,6 +987,13 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           ) : (
             <p className="text-muted-foreground text-sm">
               {t("No test scope yet; once added it serves as the asset coverage denominator.")}
+            </p>
+          )}
+          {pendingScopeRows.length > 0 && (
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "Rows the agent added are coverage only. Approve a row to make it operator-approved scope; only then can the task's sandbox reach that host.",
+              )}
             </p>
           )}
         </CardContent>

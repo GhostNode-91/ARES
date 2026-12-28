@@ -153,11 +153,18 @@ type ToolSet struct {
 	trafficProofChecker func(ctx context.Context, trafficID string) (bool, error)
 	as                  *db.AssetStore   // asset store (optional; nil = asset tools not available)
 	cs                  *db.CompanyStore // company store (optional)
-	ts                  *db.ExplorationStore
-	statefulGuard       *intercept.StatefulTargetGuard
-	strictGateConstant  *bool
-	worker              string
-	taskID              int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
+	// shodanKey, if set, returns the operator's stored Shodan API key for the
+	// search_shodan tool. nil = the tool reports that no key source is wired.
+	shodanKey          func(context.Context) (string, error)
+	// shodanCredits, if set, returns the query credits left on the saved Shodan
+	// key for the given cost (0 = read only), charging the search on the way.
+	// Every search answer carries it, so the agent spends them with care.
+	shodanCredits func(context.Context, int) (int, error)
+	ts                 *db.ExplorationStore
+	statefulGuard      *intercept.StatefulTargetGuard
+	strictGateConstant *bool
+	worker             string
+	taskID             int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
 	// coverageDisabled mirrors tasks.coverage_enabled=false. Stored inverted so the
 	// zero value (all existing ToolSet constructions) means ENABLED — matching the
 	// DB default (true). When true: graphOverviewData drops the coverage block, the

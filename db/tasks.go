@@ -543,8 +543,11 @@ type TaskPatch struct {
 	PlanQuietMode *bool
 	// TargetGate flips the per-task target-gate opt-in; nil = leave unchanged.
 	TargetGate *bool
-	ChangedBy  string
-	ClientIP   string
+	// AgentScopeAutoApprove flips whether the agent's own scope additions are
+	// stored operator-approved; nil = leave unchanged.
+	AgentScopeAutoApprove *bool
+	ChangedBy             string
+	ClientIP              string
 }
 
 // UpdateTask applies a metadata patch and records target gate changes in task activity.
@@ -605,9 +608,10 @@ func updateTask(q queryRower, id int64, patch TaskPatch) (*Task, error) {
 	END,
 	plan_quiet_mode = CASE WHEN $5::boolean THEN $6 ELSE plan_quiet_mode END,
 	target_gate = CASE WHEN $7::boolean THEN $8 ELSE target_gate END,
-	target_gate_opt_out = CASE WHEN $7::boolean THEN (NOT $8) ELSE target_gate_opt_out END
+	target_gate_opt_out = CASE WHEN $7::boolean THEN (NOT $8) ELSE target_gate_opt_out END,
+	agent_scope_auto_approve = CASE WHEN $9::boolean THEN $10 ELSE agent_scope_auto_approve END
 WHERE id=$1 AND deleted_at IS NULL
-RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned, patch.PlanQuietMode != nil, patch.PlanQuietMode, patch.TargetGate != nil, patch.TargetGate))
+RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned, patch.PlanQuietMode != nil, patch.PlanQuietMode, patch.TargetGate != nil, patch.TargetGate, patch.AgentScopeAutoApprove != nil, patch.AgentScopeAutoApprove))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

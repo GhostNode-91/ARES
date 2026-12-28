@@ -65,6 +65,11 @@ func builtinToolsByAgent() map[string][]actool.CoreTool {
 		// report finding / list findings / list companies.
 		// New databases are seeded from here; old databases are migrated by seedPentestDefaultBindings.
 		"pentest": {ts.listAssets(), ts.insertAssets(), ts.addFinding(), ts.listFindings(), ts.listCompanies(), ts.saveTaskCredential(), ts.listTaskCredentials()},
+		// rochester (target selection) binds the Shodan search plus the company
+		// scope tools by default.
+		// New databases are seeded from here; old databases are migrated by
+		// seedRochesterBindings.
+		"rochester": ts.RochesterTools(),
 	}
 }
 
@@ -88,7 +93,7 @@ var defaultUnbound = map[string]bool{"goal_met": true}
 // force-bound to empty.
 func BuiltinToolSeeds() []ToolSeed {
 	byAgent := builtinToolsByAgent()
-	order := []string{"mainagent", "goals", "planner", "worker", "auto", "pentest"}
+	order := []string{"mainagent", "goals", "planner", "worker", "auto", "pentest", "rochester"}
 
 	type acc struct {
 		tool   actool.CoreTool

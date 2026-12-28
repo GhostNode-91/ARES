@@ -89,7 +89,9 @@ func chatWorkDirSpec(workDir string) string {
 // orchestrator that dispatches work through platform/task tools instead of
 // running shell, file, or HTTP tools itself.
 func isOrchestrationChatAgent(agentKey string) bool {
-	return agentKey == "auto"
+	// auto dispatches through platform tools; rochester only reads Shodan and
+	// writes company scope, so neither gets shell, file or HTTP tools.
+	return agentKey == "auto" || agentKey == "rochester"
 }
 
 // chatSystem renders the DB-managed prompt body for agentKey. Custom agents have
@@ -100,6 +102,11 @@ func isOrchestrationChatAgent(agentKey string) bool {
 // the session working-directory notice and active noise profile guidance.
 func chatSystem(agentKey, dataDir, workDir string) string {
 	body := renderSystem(agentKey, DefaultAssistantPrompt, chatVars{DataDir: dataDir, Now: nowStr()})
+	// Code-owned: the CVE databases are readable even out of scope.
+	body += researchSourcesBlock()
+	if agentKey == "rochester" {
+		body += rochesterStartBlock
+	}
 	body += untrustedContentTail(body)
 	if isOrchestrationChatAgent(agentKey) {
 		return body
