@@ -326,6 +326,26 @@ worker remains confined to the intent it claimed.
   </details>
 - **Task categories, templates, relations and archives** for repeatable engagements.
 
+### Target Search and Rochester
+
+- **Target Search** (Function → Target Search, `/function/target-search`) queries the Shodan public
+  scan database to start from real services instead of guesswork. Paste a Shodan API key once: it is
+  checked against `api-info`, then stored sealed and never returned to the browser (only the last
+  four characters, the plan and the query credits). Shodan is the only destination: no traffic goes
+  to the hosts found. A result becomes usable only when the operator selects it and adds it to a
+  company scope, which writes approved `ip` rules.
+- **Shodan costs money per search.** One filtered query, or any page after the first, costs one
+  query credit (a Membership plan gives 100 a month). The page keeps the last balance Shodan
+  reported and counts the searches sent in the current month (`shodan_credits`, reset monthly),
+  shows the credits left, warns at 10 or less, and returns `query_credits_left` after every search.
+- **Rochester**, the built-in target-selection agent, reads the operator's brief, searches Shodan
+  with the saved key, and returns a ranked, evidenced short list of candidate hosts. It has no
+  shell, file or HTTP tool, so it can only read Shodan and write company scope; its prompt tells it
+  to report the remaining balance and to stay on one tight query and page 1 when credits are low.
+  The **Ask Rochester** button on the Search card opens the chat with the current query, and
+  `create_target_task` (Rochester only) turns the chosen hosts into a started task, up to 200 hosts
+  per call; the target gate and the asset block rules stay on.
+
 ### Platform
 
 - **LLM profiles with failover**: Anthropic, OpenAI, OpenAI-compatible relays and keyless Ollama;

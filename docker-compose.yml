@@ -83,6 +83,11 @@ services:
       # Noise profile for target requests: off (default) | quiet | balanced | aggressive.
       ARTEX_NOISE_PROFILE: ${ARTEX_NOISE_PROFILE:-}
       ARTEX_TARGET_USER_AGENT: ${ARTEX_TARGET_USER_AGENT:-}
+      # Cache-prefix split for the worker lane: unset or 0 = legacy layout. With 1, sibling
+      # workers in one task share a stable prefix, so the provider's prompt cache can hit.
+      ARTEX_CACHE_PREFIX: ${ARTEX_CACHE_PREFIX:-}
+      # Context telemetry: on by default; 0|false|off|no turns it off. Measure before tuning.
+      ARTEX_CONTEXT_TELEMETRY: ${ARTEX_CONTEXT_TELEMETRY:-}
       # Hierarchical run budgets: unset or 0 = unlimited (no change). See README.
       ARTEX_TASK_BUDGET_TOKENS: ${ARTEX_TASK_BUDGET_TOKENS:-}
       ARTEX_TASK_BUDGET_TURNS: ${ARTEX_TASK_BUDGET_TURNS:-}
