@@ -1,8 +1,10 @@
 package sandbox
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -31,6 +33,8 @@ type fakeDocker struct {
 	streamReady          chan struct{}
 	streamStarted        bool
 	execDelay            time.Duration // delay before the exec stream answers, as a running command would
+	execStreams          [][]byte      // queued exec streams, one per started exec, in order
+	exitCodes            []int         // queued exit codes, one per inspected exec, in order
 }
 
 func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -47,10 +51,21 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(f.execStatus)
 			return
 		}
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if bytes.Contains(body, []byte("--kill-uid")) {
+			// The kill switch prints nothing and always exits 0: it must not
+			// consume a queued command stream or exit code.
+			_ = json.NewEncoder(w).Encode(map[string]string{"Id": "exec-kill"})
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"Id": "exec-1"})
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/exec/") && strings.HasSuffix(p, "/start"):
 		if f.execStartCode != 0 {
 			w.WriteHeader(f.execStartCode)
+			return
+		}
+		if strings.HasPrefix(p, "/exec/exec-kill/") {
+			w.WriteHeader(http.StatusOK)
 			return
 		}
 		time.Sleep(f.execDelay)
@@ -60,6 +75,11 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if firstStream {
 			f.streamStarted = true
 		}
+		var queued []byte
+		if len(f.execStreams) > 0 {
+			queued = f.execStreams[0]
+			f.execStreams = f.execStreams[1:]
+		}
 		f.mu.Unlock()
 		if firstStream {
 			w.(http.Flusher).Flush()
@@ -67,8 +87,16 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			<-r.Context().Done()
 			return
 		}
+		if queued != nil {
+			_, _ = w.Write(queued)
+			return
+		}
 		_, _ = w.Write(f.execStream)
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/exec/"):
+		if strings.HasPrefix(p, "/exec/exec-kill") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ExitCode": 0, "Running": false})
+			return
+		}
 		if f.inspectBody != "" {
 			if f.inspectCode != 0 {
 				w.WriteHeader(f.inspectCode)
@@ -80,7 +108,14 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(f.inspectCode)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"ExitCode": f.execExitCode, "Running": f.execRunning})
+		f.mu.Lock()
+		code := f.execExitCode
+		if len(f.exitCodes) > 0 {
+			code = f.exitCodes[0]
+			f.exitCodes = f.exitCodes[1:]
+		}
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"ExitCode": code, "Running": f.execRunning})
 	case r.Method == http.MethodDelete && strings.HasPrefix(p, "/containers/"):
 		name := strings.TrimPrefix(p, "/containers/")
 		if code := f.deleteCode[name]; code >= 300 {

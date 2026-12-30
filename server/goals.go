@@ -165,8 +165,16 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused, blockTimeout
 	if blockTimeoutRevive && lifecycle.Status == "timeout" {
 		return false, fmt.Errorf("task %s is timed out and cannot be revived automatically", t.ID)
 	}
-	if wasTerminal && s.engine.budgetBlocksPlan(t.ID) {
+	// Only the automatic agent revive is refused here: it is what kept an agent
+	// loop restarting a budget-exhausted task (#705). An operator revive (console
+	// button, chat turn) starts a new run, and that run counts its own budget from
+	// its own start (tasks.run_budget_since), so the lifetime spend of the earlier
+	// runs must not block it forever.
+	if wasTerminal && blockTimeoutRevive && s.engine.budgetBlocksPlan(t.ID) {
 		return false, fmt.Errorf("task %s run budget is exhausted", t.ID)
+	}
+	if wasTerminal && !blockTimeoutRevive && s.engine.budgetBlocksPlan(t.ID) {
+		log.Printf("[budget] task %s operator revive: previous run budget exhausted, the new run gets its own window", t.ID)
 	}
 	wasPaused := lifecycle.Paused || s.engine.IsPaused(t.ID)
 	wasQueued := lifecycle.Queued

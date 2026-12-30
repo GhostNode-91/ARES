@@ -998,14 +998,6 @@ export default function TasksPage() {
                     </TableHead>
                     <TableHead className="text-center">{t("Running workers")}</TableHead>
                     <SortableTaskHead
-                      field="created"
-                      label={t("Created at")}
-                      activeField={sortField}
-                      direction={sortDirection}
-                      align="right"
-                      onSort={sortTasksBy}
-                    />
-                    <SortableTaskHead
                       field="duration"
                       label={t("Duration")}
                       activeField={sortField}
@@ -1014,6 +1006,14 @@ export default function TasksPage() {
                       onSort={sortTasksBy}
                     />
                     <TableHead className="text-right">{t("Token")}</TableHead>
+                    <SortableTaskHead
+                      field="created"
+                      label={t("Created at")}
+                      activeField={sortField}
+                      direction={sortDirection}
+                      align="right"
+                      onSort={sortTasksBy}
+                    />
                     <TableHead className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
                       {t("Actions")}
                     </TableHead>
@@ -1056,6 +1056,122 @@ export default function TasksPage() {
         <TaskArchivesPanel onChanged={load} />
       </TabsContent>
     </Tabs>
+  );
+}
+
+// TaskUsagePanel is the "Time & tokens" tab: how long every task ran and how many
+// tokens it spent, so the operator can compare a task's cost with its result. It
+// reads the task list the page already polls, so it adds no request of its own.
+function TaskUsagePanel({ tasks, nowSec }: { tasks: Task[]; nowSec: number }) {
+  const rows = React.useMemo(
+    () =>
+      tasks
+        .map((task) => {
+          const input = task.tokens?.input_tokens ?? 0;
+          const cache = task.tokens?.cache_read_tokens ?? 0;
+          const output = task.tokens?.output_tokens ?? 0;
+          return {
+            task,
+            secs: taskDuration(task, nowSec),
+            input,
+            cache,
+            output,
+            total: input + cache + output,
+          };
+        })
+        .sort((a, b) => b.total - a.total || compareTaskIDs(a.task.id, b.task.id)),
+    [tasks, nowSec],
+  );
+  const sum = rows.reduce(
+    (acc, row) => ({
+      secs: acc.secs + row.secs,
+      input: acc.input + row.input,
+      cache: acc.cache + row.cache,
+      output: acc.output + row.output,
+      total: acc.total + row.total,
+    }),
+    { secs: 0, input: 0, cache: 0, output: 0, total: 0 },
+  );
+
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-4 px-0 pt-6">
+        <div className="flex flex-col gap-1 px-4 lg:px-6">
+          <span className="font-medium text-sm">{t("Time and tokens")}</span>
+          <span className="text-muted-foreground text-xs">
+            {t("Run time and token consumption of every task of this tab, heaviest first.")}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-4 px-4 lg:px-6">
+          <UsageTotal label={t("Total run time")} value={fmtDuration(sum.secs)} />
+          <UsageTotal label={t("Input tokens")} value={formatTokens(sum.input)} />
+          <UsageTotal label={t("Cache read")} value={formatTokens(sum.cache)} />
+          <UsageTotal label={t("Output tokens")} value={formatTokens(sum.output)} />
+          <UsageTotal label={t("Total tokens")} value={formatTokens(sum.total)} />
+        </div>
+        {rows.length === 0 ? (
+          <div className="mx-4 flex items-center justify-center rounded-lg border border-dashed py-16 text-muted-foreground text-sm lg:mx-6">
+            {t("No task to measure yet.")}
+          </div>
+        ) : (
+          <Table className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
+            <TableHeader className="[&_tr]:border-t">
+              <TableRow>
+                <TableHead className="font-mono">ID</TableHead>
+                <TableHead>{t("Name")}</TableHead>
+                <TableHead>{t("Status")}</TableHead>
+                <TableHead className="text-right">{t("Run time")}</TableHead>
+                <TableHead className="text-right">{t("Input tokens")}</TableHead>
+                <TableHead className="text-right">{t("Cache read")}</TableHead>
+                <TableHead className="text-right">{t("Output tokens")}</TableHead>
+                <TableHead className="text-right">{t("Total tokens")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.task.id} className="border-border/60">
+                  <TableCell className="whitespace-nowrap">
+                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{row.task.id}</code>
+                  </TableCell>
+                  <TableCell className="max-w-64">
+                    <Link
+                      href={`/function/tasks/detail?id=${encodeURIComponent(row.task.id)}`}
+                      className="block truncate font-medium hover:underline"
+                      title={row.task.name}
+                    >
+                      {row.task.name}
+                    </Link>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge domain="task" value={row.task.status} dot />
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
+                    {row.secs > 0 ? fmtDuration(row.secs) : <span className="text-muted-foreground">—</span>}
+                  </TableCell>
+                  <TableCell className="text-right text-xs tabular-nums">{formatTokens(row.input)}</TableCell>
+                  <TableCell className="text-right text-muted-foreground text-xs tabular-nums">
+                    {formatTokens(row.cache)}
+                  </TableCell>
+                  <TableCell className="text-right text-xs tabular-nums">{formatTokens(row.output)}</TableCell>
+                  <TableCell className="text-right font-medium text-xs tabular-nums">
+                    {formatTokens(row.total)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function UsageTotal({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex min-w-32 flex-col rounded-md border px-3 py-2">
+      <span className="text-muted-foreground text-xs">{label}</span>
+      <span className="font-medium text-lg tabular-nums">{value}</span>
+    </div>
   );
 }
 
@@ -1298,9 +1414,6 @@ const TaskRow = React.memo(function TaskRow({
           <span className="text-muted-foreground">0</span>
         )}
       </TableCell>
-      <TableCell className="whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">
-        {fmtDateTime(task.created_unix)}
-      </TableCell>
       <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
         {(() => {
           const secs = taskDuration(task, nowSec);
@@ -1335,6 +1448,9 @@ const TaskRow = React.memo(function TaskRow({
         ) : (
           "—"
         )}
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">
+        {fmtDateTime(task.created_unix)}
       </TableCell>
       <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
         <div className="flex items-center justify-end gap-0.5">

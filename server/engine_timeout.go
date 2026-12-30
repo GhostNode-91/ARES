@@ -110,14 +110,16 @@ func (e *Engine) resetTimeoutRevival(taskID string) {
 }
 
 // resetSettledRun clears the settle state of a finished run (settling and the
-// budget ledger) so a revived task can plan and claim again. The next ledger
-// is seeded from llm_usage, so the spend already recorded still counts.
+// budget ledger) so a revived task can plan and claim again. The next ledger is
+// seeded from llm_usage since the new run started (tasks.run_budget_since), so
+// the spend of the finished run does not count against the new one.
 // It also clears the persisted end_reason of the previous run (ApplyTaskAdmission
 // already did in the same UPDATE as the revive; this is idempotent and never
 // touches a task that is terminal again).
 func (e *Engine) resetSettledRun(taskID string) {
 	e.settling.Delete(taskID)
 	e.budgets.Delete(taskID)
+	e.roiStates.Delete(taskID)
 	if e.m != nil && e.m.pg != nil {
 		if n, err := strconv.ParseInt(taskID, 10, 64); err == nil {
 			if err := e.m.pg.ClearRunEndReason(n); err != nil {
@@ -227,21 +229,27 @@ func (e *Engine) deadlineCoordinator(ctx context.Context, t *Task) {
 			e.deadline.Store(t.ID, live)
 			continue
 		}
-		e.settleTask(ctx, t, false)
+		e.settleTask(ctx, t, "")
 		return
 	}
 }
 
-// settleTask runs the ordered settle sequence once (§4 steps ①–⑥). budget = the
-// task run budget is exhausted (budget.go) instead of the deadline: same sequence,
-// the final round carries the budget wrap-up words.
-func (e *Engine) settleTask(ctx context.Context, t *Task, budget bool) {
+// settleTask runs the ordered settle sequence once (§4 steps ①–⑥). reason is the
+// tasks.end_reason to store: "" = deadline reached, db.EndReasonBudget = run
+// budget exhausted (budget.go), db.EndReasonROI = ROI stop (engine_roi.go). Same
+// sequence for all three; the budget wrap-up carries the budget words in the
+// final round.
+func (e *Engine) settleTask(ctx context.Context, t *Task, reason string) {
 	if !e.markSettling(t.ID) {
 		return
 	}
-	if budget {
+	budget := reason == db.EndReasonBudget
+	switch reason {
+	case db.EndReasonBudget:
 		log.Printf("[budget] task %s run budget exhausted, entering the settle sequence", t.ID)
-	} else {
+	case db.EndReasonROI:
+		log.Printf("[roi] task %s ROI stop, entering the settle sequence", t.ID)
+	default:
 		log.Printf("[deadline] task %s reached the timeout limit, entering the settle sequence", t.ID)
 	}
 
@@ -278,7 +286,7 @@ func (e *Engine) settleTask(ctx context.Context, t *Task, budget bool) {
 		hardBudget = true
 		log.Printf("[budget] task %s lifetime spend exceeded hard ceiling, skipping final planner round", t.ID)
 	} else {
-		met = e.runFinalPlannerRound(ctx, t, budget)
+		met = e.runFinalPlannerRound(ctx, t, reason)
 	}
 	if !e.beginTaskOperation(t.ID) {
 		return
@@ -295,14 +303,19 @@ func (e *Engine) settleTask(ctx context.Context, t *Task, budget bool) {
 	if met {
 		status = "done"
 	}
-	endReason := ""
-	if budget {
-		endReason = db.EndReasonBudget
+	endReason := reason
+	switch reason {
+	case db.EndReasonBudget:
 		if t.Store != nil {
 			summary := "Task run budget exhausted: forced wrap-up done, task stopped (final state " + status + ")"
 			if hardBudget {
 				summary = "Task run budget exhausted beyond wrap-up reserve: skipped final planner round, task stopped (final state " + status + ")"
 			}
+			e.emitActivity(t, db.Activity{Worker: "system", Kind: "text", Summary: summary})
+		}
+	case db.EndReasonROI:
+		if t.Store != nil {
+			summary := "Task ROI stop: no useful finding for too long, task stopped (final state " + status + ")"
 			e.emitActivity(t, db.Activity{Worker: "system", Kind: "text", Summary: summary})
 		}
 	}
@@ -323,7 +336,8 @@ func (e *Engine) settleTask(ctx context.Context, t *Task, budget bool) {
 // runFinalPlannerRound drives exactly ONE terminal planner round with the
 // task-timeout planner words (final goal judgment; no new intents). Waits for the
 // LLM to be ready (bounded by ctx) so a completable task isn't mis-judged timeout.
-func (e *Engine) runFinalPlannerRound(ctx context.Context, t *Task, budget bool) (met bool) {
+func (e *Engine) runFinalPlannerRound(ctx context.Context, t *Task, reason string) (met bool) {
+	budget := reason == db.EndReasonBudget
 	if e.IsDeleting(t.ID) {
 		return false
 	}
@@ -344,9 +358,12 @@ func (e *Engine) runFinalPlannerRound(ctx context.Context, t *Task, budget bool)
 	// final round), with Final injecting the task-timeout words.
 	fctx := e.clockCtx(ctx, t, !budget)
 	label := "task timeout settle"
-	if budget {
+	switch reason {
+	case db.EndReasonBudget:
 		fctx = e.budgetRoundCtx(fctx, t, true)
 		label = "task budget settle"
+	case db.EndReasonROI:
+		label = "task ROI settle"
 	}
 	if !e.beginTaskOperation(t.ID) {
 		return false

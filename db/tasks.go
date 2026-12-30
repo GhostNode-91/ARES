@@ -543,8 +543,9 @@ type TaskPatch struct {
 	PlanQuietMode *bool
 	// TargetGate flips the per-task target-gate opt-in; nil = leave unchanged.
 	TargetGate *bool
-	// AgentScopeAutoApprove flips whether the agent's own scope additions are
-	// stored operator-approved; nil = leave unchanged.
+	// AgentScopeAutoApprove flips whether the scope the agent adds is stored
+	// operator-approved; nil = leave unchanged. Turning it on also promotes the
+	// rows already waiting, so the operator does not approve them by hand.
 	AgentScopeAutoApprove *bool
 	ChangedBy             string
 	ClientIP              string
@@ -553,7 +554,7 @@ type TaskPatch struct {
 // UpdateTask applies a metadata patch and records target gate changes in task activity.
 // Re-pinning an already pinned task preserves its original position.
 func (d *DB) UpdateTask(id int64, patch TaskPatch) (*Task, error) {
-	if patch.TargetGate == nil {
+	if patch.TargetGate == nil && patch.AgentScopeAutoApprove == nil {
 		return updateTask(d, id, patch)
 	}
 	tx, err := d.Begin()
@@ -574,6 +575,16 @@ func (d *DB) UpdateTask(id int64, patch TaskPatch) (*Task, error) {
 	task, err := updateTask(tx, id, patch)
 	if err != nil || task == nil {
 		return nil, err
+	}
+	if patch.AgentScopeAutoApprove != nil && *patch.AgentScopeAutoApprove {
+		// Standing consent covers the rows that were already waiting: a row the
+		// agent added while the switch was off stops needing one click each.
+		// Expanded rows stay coverage-only: an operator approval clears
+		// expanded, and this switch is not that decision.
+		if _, err := tx.Exec(`UPDATE task_scope SET approved_by_operator=true
+WHERE task_id=$1 AND approved_by_operator=false AND COALESCE(expanded,false)=false`, id); err != nil {
+			return nil, err
+		}
 	}
 	if before != task.TargetGate {
 		metadata, err := json.Marshal(map[string]any{

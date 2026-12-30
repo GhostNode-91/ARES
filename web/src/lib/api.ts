@@ -996,6 +996,21 @@ export const api = {
   settings: () => get<Settings>(`/settings`),
   setSettings: (patch: Partial<Settings>) => put<Settings>(`/settings`, patch),
   noiseStatus: () => get<import("@/lib/types").NoiseStatus>(`/settings/noise`),
+
+  // ---- outbound proxy pool ----
+  proxyPool: () =>
+    get<{ proxies: import("@/lib/types").ProxyEntry[]; max: number }>(`/proxies`),
+  createProxy: (p: { label?: string; address: string }) => post<{ id: number }>(`/proxies`, p),
+  importProxies: (text: string) =>
+    post<{ added: number; skipped: number; pool_full: boolean }>(`/proxies/import`, { text }),
+  checkProxy: (id: number) =>
+    post<{ ok: boolean; exit_ip: string; error: string }>(`/proxies/${id}/check`),
+  activateProxy: (id: number) =>
+    post<{ proxies: import("@/lib/types").ProxyEntry[]; max: number }>(`/proxies/${id}/activate`),
+  setProxyEnabled: (id: number, enabled: boolean) =>
+    patch<{ proxies: import("@/lib/types").ProxyEntry[]; max: number }>(`/proxies/${id}`, { enabled }),
+  deleteProxy: (id: number) =>
+    del<{ proxies: import("@/lib/types").ProxyEntry[]; max: number }>(`/proxies/${id}`),
   // Run a real "test" search with the given (or saved) config to verify it works.
   // ---- network addresses (phone access) ----
   systemNetwork: () => get<import("@/lib/types").NetworkInfo>(`/system/network`),

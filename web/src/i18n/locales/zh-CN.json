@@ -2369,7 +2369,7 @@
   "The main agent is running; type /btw to ask a side question…": "主 Agent 正在运行，可输入 /btw 提问…",
   "The model decides ALLOW / ASK / DENY based on this; directly editable": "模型据此判定 ALLOW / ASK / DENY，可直接编辑",
   "The new intent inherits this vulnerability's asset anchors.": "新意图会继承该漏洞的资产锚点。",
-  "The number of worker agents running concurrently per task (default 3). Higher values mean more parallel probing and higher consumption. Changes <b>apply to tasks started afterwards</b>; running tasks are unaffected.": "每个任务中同时运行的执行器智能体数量（默认 3）。数值越大，并行探测和消耗越高。修改<b>仅对之后启动的任务生效</b>；不影响正在运行的任务。",
+  "The number of worker agents running concurrently per task (default 8). Higher values mean more parallel probing and higher consumption. Changes <b>apply to tasks started afterwards</b>; running tasks are unaffected.": "每个任务中同时运行的执行器智能体数量（默认 8）。数值越大，并行探测和消耗越高。修改<b>仅对之后启动的任务生效</b>；不影响正在运行的任务。",
   "The page you are looking for could not be found.": "找不到您要访问的页面。",
   "The prefix does not constrain flags, and it does not cover what the program does next (git hooks, npm scripts, docker images).": "前缀不会约束选项参数，也不涵盖程序随后执行的内容（git hooks、npm scripts、docker images）。",
   "The recorded body is binary (it contains NUL bytes). Replaying a binary body is not supported.": "已录制的正文为二进制内容（含 NUL 字节）。不支持重放二进制正文。",

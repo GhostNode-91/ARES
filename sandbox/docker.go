@@ -30,6 +30,8 @@ type DockerConfig struct {
 	HostWorkspaceRoot string // host path used in Docker bind mounts (defaults to WorkspaceRoot)
 	AuditRoot         string // proxy-only egress audit log dir (never mounted into worker)
 	HostAuditRoot     string // host path used in Docker bind mounts for AuditRoot
+	SkillsRoot        string // read-only skill files mounted into the worker (default /app/skills)
+	HostSkillsRoot    string // host path used in Docker bind mounts for SkillsRoot
 	TaskNetPrefix     string // default artex-task-
 	EgressNet         string // default egress-net
 }
@@ -89,6 +91,12 @@ func NewDockerBackend(cfg DockerConfig) *DockerBackend {
 	}
 	if cfg.HostAuditRoot == "" {
 		cfg.HostAuditRoot = cfg.AuditRoot
+	}
+	if cfg.SkillsRoot == "" {
+		cfg.SkillsRoot = DefaultSkillsRoot
+	}
+	if cfg.HostSkillsRoot == "" {
+		cfg.HostSkillsRoot = cfg.SkillsRoot
 	}
 	if cfg.TaskNetPrefix == "" {
 		cfg.TaskNetPrefix = DefaultTaskNetPrefix
@@ -414,6 +422,40 @@ func (b *DockerBackend) resolveHostAuditRoot(ctx context.Context) string {
 	return b.cfg.HostAuditRoot
 }
 
+func (b *DockerBackend) resolveHostSkillsRoot(ctx context.Context) string {
+	if filepath.IsAbs(b.cfg.HostSkillsRoot) && b.cfg.HostSkillsRoot != b.cfg.SkillsRoot {
+		return b.cfg.HostSkillsRoot
+	}
+	hostname, err := os.Hostname()
+	if err == nil && hostname != "" {
+		resp, err := b.dockerDo(ctx, http.MethodGet, "/containers/"+url.PathEscape(hostname)+"/json", nil)
+		if err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				var info struct {
+					Mounts []struct {
+						Source      string `json:"Source"`
+						Destination string `json:"Destination"`
+					} `json:"Mounts"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&info) == nil {
+					cleanSkills := filepath.Clean(b.cfg.SkillsRoot)
+					for _, m := range info.Mounts {
+						if filepath.Clean(m.Destination) == cleanSkills && m.Source != "" {
+							b.cfg.HostSkillsRoot = m.Source
+							return m.Source
+						}
+					}
+				}
+			}
+		}
+	}
+	if abs, err := filepath.Abs(b.cfg.HostSkillsRoot); err == nil {
+		return abs
+	}
+	return b.cfg.HostSkillsRoot
+}
+
 func (b *DockerBackend) hostTaskDir(ctx context.Context, taskID string) string {
 	return filepath.Join(b.resolveHostWorkspaceRoot(ctx), taskID)
 }
@@ -602,7 +644,10 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 					"/tmp":       "rw,noexec,nosuid,size=512m",
 					"/home/exec": fmt.Sprintf("rw,nosuid,size=128m,uid=%d,gid=%d,mode=0700", WorkerUID, WorkerGID),
 				},
-				"Binds":       []string{b.hostTaskDir(ctx, taskID) + ":/workspace:rw"},
+				"Binds":       []string{
+				b.hostTaskDir(ctx, taskID) + ":/workspace:rw",
+				b.resolveHostSkillsRoot(ctx) + ":/app/skills:ro",
+			},
 				"NetworkMode": netName,
 			},
 		}
@@ -635,9 +680,81 @@ func (b *DockerBackend) ensureWorkerStarted(ctx context.Context, tc *taskContain
 	return nil
 }
 
-// Exec runs req.Argv directly inside the task's worker container via /usr/local/bin/artex-exec-wrap
-// (zero shell interpolation, isolated process group, SIGTERM -> 5s -> SIGKILL on timeout).
+// Exec runs req.Argv inside the task's worker container. When the worker has no
+// free process slot, the kernel refuses every new process and the command fails
+// with "fork: resource temporarily unavailable" (exit 127) although nothing is
+// wrong with the command. Leftover background processes of the task are the
+// usual cause, so Exec kills them with the same /proc scan as Kill and runs the
+// command once more. Without that recovery the agent can only retry a bare exit
+// 127 with new LLM turns, and every retry is paid for nothing.
 func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest) (ExecResponse, error) {
+	res, err := b.execOnce(ctx, taskID, req)
+	if err != nil || ctx.Err() != nil || !processLimitRefusal(res) {
+		return res, err
+	}
+	log.Printf("[runner] task %s: worker cannot start a process (process limit reached); killing leftover processes and retrying the command once", taskID)
+	if kerr := b.killLeftoverProcesses(ctx, taskID); kerr != nil {
+		log.Printf("[runner] task %s: leftover process cleanup failed: %v", taskID, kerr)
+		res.Stderr = withProcessLimitNote(res.Stderr, "leftover processes could not be killed")
+		return res, nil
+	}
+	retry, rerr := b.execOnce(ctx, taskID, req)
+	if rerr != nil {
+		return retry, rerr
+	}
+	if processLimitRefusal(retry) {
+		log.Printf("[runner] task %s: worker still cannot start a process after cleanup", taskID)
+		retry.Stderr = withProcessLimitNote(retry.Stderr, "the limit is still reached after killing leftover processes; do not retry this command now, run fewer processes at the same time")
+		return retry, nil
+	}
+	retry.Stderr = strings.TrimSpace("[sandbox] the worker was out of process slots; leftover processes of this task were killed and the command was run again\n" + retry.Stderr) + "\n"
+	return retry, nil
+}
+
+// processLimitRefusal reports whether a failed exec was refused by the kernel
+// because the worker's cgroup had no free process slot, not because the command
+// itself failed. Those messages come from the shell or from a library that could
+// not fork, and always reach stderr with a non-zero exit code.
+func processLimitRefusal(res ExecResponse) bool {
+	if res.ExitCode == 0 {
+		return false
+	}
+	return strings.Contains(res.Stderr, "resource temporarily unavailable") || strings.Contains(res.Stderr, "Cannot fork")
+}
+
+func withProcessLimitNote(stderr, note string) string {
+	return strings.TrimSpace(stderr) + "\n[sandbox] the worker is out of process slots (512 per task): " + note + ".\n"
+}
+
+// killLeftoverProcesses kills every uid-10001 process of the task except PID 1
+// and the killer itself, using the /proc scan of artex-exec-wrap. It frees the
+// process slots a finished or background command left behind. Sibling commands of
+// the same task die with it: the worker is already refusing every new process, so
+// nothing else can make progress.
+func (b *DockerBackend) killLeftoverProcesses(ctx context.Context, taskID string) error {
+	b.mu.Lock()
+	tc := b.tasks[taskID]
+	b.mu.Unlock()
+	if tc == nil {
+		return fmt.Errorf("%w: task %s", ErrNotFound, taskID)
+	}
+	tc.cleanupMu.Lock()
+	workerID := tc.workerID
+	tc.cleanupMu.Unlock()
+	if workerID == "" {
+		return fmt.Errorf("%w: task %s worker was removed", ErrNotFound, taskID)
+	}
+	kctx, cancel := cleanupContext(ctx)
+	defer cancel()
+	if err := b.killWorkerByProcScan(kctx, workerID); err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
+// execOnce runs req.Argv directly inside the task's worker container via /usr/local/bin/artex-exec-wrap
+// (zero shell interpolation, isolated process group, SIGTERM -> 5s -> SIGKILL on timeout).
+func (b *DockerBackend) execOnce(ctx context.Context, taskID string, req ExecRequest) (ExecResponse, error) {
 	start := time.Now()
 	tc, err := b.ensureTask(ctx, taskID, req.ScopeDomains, req.ScopeCIDRs)
 	if err != nil {

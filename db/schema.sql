@@ -1646,3 +1646,9 @@ CREATE INDEX IF NOT EXISTS idx_coverage_ledger_history_task ON coverage_ledger_h
 -- written with the guarded terminal status, cleared when the task moves back to a
 -- non-terminal state (revive), so an earlier run's reason never marks a later one.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS end_reason TEXT NOT NULL DEFAULT '';
+-- Start of the current run's budget window. A run budget counts the llm_usage of
+-- the task since this instant, not its whole lifetime, so a revived task gets a
+-- fresh allowance instead of staying capped forever. Set by ApplyTaskAdmission
+-- when a run starts (new task, or terminal -> non-terminal revive); NULL on rows
+-- written before this column existed, which keep the lifetime accounting.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS run_budget_since TIMESTAMPTZ;

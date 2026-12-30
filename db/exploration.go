@@ -379,6 +379,26 @@ func (s *ExplorationStore) DeleteGoal(id int64) error {
 	return nil
 }
 
+// IntentRunning reports whether intent node id is still in the running state.
+// The stateful target guard asks this to free a mutation lease whose holder
+// ended without releasing it (crash, pause, deleted task). A missing row means
+// the holder is gone; any other read error means "assume running", because the
+// guard must never steal a live lease on a failed read.
+func (d *DB) IntentRunning(id int64) bool {
+	if d == nil || id <= 0 {
+		return false
+	}
+	var state string
+	err := d.QueryRow(`SELECT state FROM exploration_nodes WHERE id=$1 AND kind='intent'`, id).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false
+	}
+	if err != nil {
+		return true
+	}
+	return state == "running"
+}
+
 // SetIntentState updates an intent node's state.
 // ResetRunningIntents returns any intent left in 'running' back to 'open' so it
 // is re-claimed. Called on startup: a 'running' intent with no live worker (a

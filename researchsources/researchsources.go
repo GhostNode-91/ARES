@@ -26,14 +26,16 @@ import (
 
 // defaults are the sites the packaged list covers.
 var defaults = []string{
-	"cve.org",              // CVE Program records (MITRE)
-	"nvd.nist.gov",         // NVD
-	"osv.dev",              // OSV.dev
-	"github.com",           // GitHub Advisory Database
-	"euvd.enisa.europa.eu", // EUVD
-	"www.cisa.gov",         // CISA KEV catalog
-	"first.org",            // EPSS (first.org/epss)
-	"socradar.com",         // SOCRadar CVE
+	"cve.org",                   // CVE Program records (MITRE)
+	"cveawg.mitre.org",          // CVE Services API (MITRE)
+	"nvd.nist.gov",              // NVD
+	"osv.dev",                   // OSV.dev
+	"github.com",                // GitHub Advisory Database
+	"raw.githubusercontent.com", // GitHub raw source and advisory files
+	"euvd.enisa.europa.eu",      // EUVD
+	"www.cisa.gov",              // CISA KEV catalog
+	"first.org",                 // EPSS (first.org/epss)
+	"socradar.com",              // SOCRadar CVE
 }
 
 // envName overrides the list. It is read on every call, so a task picks up a

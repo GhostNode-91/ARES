@@ -52,6 +52,26 @@ WHERE task_id=$1 AND worker IN ('planner', 'worker', 'judge', 'compactor')`, tas
 	return tokens, turns, err
 }
 
+// TaskRunLLMSpend is TaskLLMSpend restricted to the task's current run budget
+// window: the same rows, but only those at or after tasks.run_budget_since. The
+// restart seed uses it, so a revived task starts its new run with a full
+// allowance instead of the lifetime spend of every earlier run, which had already
+// passed the cap and made every revive impossible (#705 kept the cap, this keeps
+// the revive). A task whose window is NULL (never admitted, or a row from before
+// the column existed) falls back to the lifetime total. Rows of a task that no
+// longer exists contribute nothing.
+func (d *DB) TaskRunLLMSpend(taskID string) (tokens, turns int64, err error) {
+	if d == nil || taskID == "" {
+		return 0, 0, nil
+	}
+	err = d.QueryRow(`SELECT COALESCE(SUM(u.input_tokens + u.output_tokens), 0), COUNT(*)
+FROM llm_usage u
+LEFT JOIN tasks t ON t.id::text = u.task_id
+WHERE u.task_id=$1 AND u.worker IN ('planner', 'worker', 'judge', 'compactor')
+  AND (t.run_budget_since IS NULL OR u.ts >= t.run_budget_since)`, taskID).Scan(&tokens, &turns)
+	return tokens, turns, err
+}
+
 // InsertLLMUsage appends one metering row. Best-effort: callers log and continue on
 // error (a lost metering row must never break the LLM call).
 func (d *DB) InsertLLMUsage(u *LLMUsage) error {

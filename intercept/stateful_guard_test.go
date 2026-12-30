@@ -464,3 +464,33 @@ func TestStatefulGuardRefusesAttachedValueUploadWithoutBaseline(t *testing.T) {
 		t.Fatal("a mutating upload was recorded as the read-only baseline")
 	}
 }
+
+func TestAcquireMutationLeaseFreesADeadHolder(t *testing.T) {
+	g := NewStatefulTargetGuard()
+	if ok, _ := g.AcquireMutationLease("task-1", "api.lab.local", 42); !ok {
+		t.Fatal("first acquire failed")
+	}
+	g.SetHolderLive(func(intentID int64) bool { return intentID != 42 })
+	ok, st := g.AcquireMutationLeaseStatus("task-1", "api.lab.local", 43)
+	if !ok {
+		t.Fatalf("expected the lease of a finished holder to be free, got %+v", st)
+	}
+	if st.HolderIntentID != 43 {
+		t.Fatalf("expected holder 43, got %+v", st)
+	}
+}
+
+func TestAcquireMutationLeaseKeepsALiveHolder(t *testing.T) {
+	g := NewStatefulTargetGuard()
+	if ok, _ := g.AcquireMutationLease("task-1", "api.lab.local", 42); !ok {
+		t.Fatal("first acquire failed")
+	}
+	g.SetHolderLive(func(int64) bool { return true })
+	ok, st := g.AcquireMutationLeaseStatus("task-1", "api.lab.local", 43)
+	if ok {
+		t.Fatalf("expected the live holder to keep the lease, got %+v", st)
+	}
+	if st.HolderIntentID != 42 {
+		t.Fatalf("expected holder 42, got %+v", st)
+	}
+}

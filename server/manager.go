@@ -355,7 +355,7 @@ const (
 	// key, so it only works on an anthropic-format profile pointed at DeepSeek.
 	deepSeekWebSearchBackend = "deepseek"
 	// defaultWorkers is the concurrent work-agent count when the setting is unset.
-	defaultWorkers = 3
+	defaultWorkers = 8
 	// defaultConcurrencyLimit is the simultaneous-running-task cap when the feature
 	// is enabled but no explicit limit was saved.
 	defaultConcurrencyLimit = 5
@@ -388,7 +388,7 @@ func (m *Manager) SetConcurrency(enabled bool, limit int) error {
 	return m.pg.SetSetting(settingConcurrencyOn, strconv.FormatBool(enabled))
 }
 
-// Workers returns the configured concurrent work-agent count (default 3). Read
+// Workers returns the configured concurrent work-agent count (default 8). Read
 // per-task at engine.Run, so a change applies to tasks started afterwards.
 func (m *Manager) Workers() int {
 	v, ok, err := m.pg.GetSetting(settingWorkers)
@@ -1457,6 +1457,14 @@ func (m *Manager) ApplyTaskAdmission(id, expectedStatus, status string, queued b
 	    end_reason=CASE
 	        WHEN $2 NOT IN ('done','failed','timeout') THEN ''
 	        ELSE end_reason
+	    END,
+	    -- A run budget counts from the start of the run, so the restart seed must
+	    -- not read the spend of earlier runs (an exhausted run left the task
+	    -- permanently over its cap, and every later revive was refused).
+	    run_budget_since=CASE
+	        WHEN $2 IN ('done','failed','timeout') THEN run_budget_since
+	        WHEN $6 IN ('done','failed','timeout') OR run_budget_since IS NULL THEN now()
+	        ELSE run_budget_since
 	    END
 	WHERE id=$1 AND deleted_at IS NULL AND status=$6
 	RETURNING queued_at, queue_mode, completed_at, first_run_at, deadline_at`, n, status, queued, mode, preservePosition, expectedStatus).

@@ -495,9 +495,10 @@ func (t *ToolSet) addCompanyScope() actool.CoreTool {
 // taskScopeLabel is the honest description of task_scope while the RoE is not back:
 // it drives coverage and asset filters, and nothing enforces it on tool calls. The
 // sandbox egress proxy is the exception: in sandbox mode it allows a host only when
-// an operator-approved scope row names it, so an agent-added row reaches a worker
-// only after the operator approves it in the task overview.
-const taskScopeLabel = "coverage scope; the sandbox egress proxy still needs operator approval"
+// an operator-approved scope row names it. A row added here is approved at once
+// while the task's auto-approve switch is on (the default); with it off, the row
+// reaches a worker only after the operator approves it in the task overview.
+const taskScopeLabel = "coverage scope; the sandbox egress proxy allows it at once while the task's auto-approve switch is on"
 
 // addTaskScope lets the plan agent add test scope to THE CURRENT TASK — the coverage
 // denominator (coverage scope, not enforced). Worker discoveries are auto-scoped

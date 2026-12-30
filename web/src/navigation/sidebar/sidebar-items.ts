@@ -23,6 +23,7 @@ import {
   Sparkles,
   Target,
   Terminal,
+  Waypoints,
   Wrench,
 } from "lucide-react";
 
@@ -99,6 +100,7 @@ export const sidebarItems: NavGroup[] = [
       { id: "intercept", title: t("Interception Rules"), url: "/system/intercept", icon: ShieldAlert },
       { id: "asset-intercept", title: t("Asset Interception"), url: "/system/intercept/assets", icon: Ban },
       { id: "approvals", title: t("Approval Records"), url: "/system/intercept/approvals", icon: ClipboardList },
+      { id: "proxies", title: t("Proxies"), url: "/system/proxies", icon: Waypoints },
       { id: "logs", title: t("Logs"), url: "/system/logs", icon: ScrollText },
       { id: "settings", title: t("System Settings"), url: "/system/settings", icon: Settings2 },
     ],

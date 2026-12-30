@@ -214,8 +214,9 @@ func TestBudgetStopReservesPlannerRoundCost(t *testing.T) {
 
 // Repro for #705: agent-triggered revival (set_goals / add_intent via
 // reviveTaskFromAgent) must not revive timed-out, settling, or budget-exhausted
-// tasks, and admitTask must refuse reviving any terminal task whose configured
-// run budget is already exhausted.
+// tasks. An operator revive stays allowed on a budget-exhausted task: its new run
+// counts llm_usage from its own start (tasks.run_budget_since), so the spend of
+// the earlier run cannot lock the task forever.
 func TestReviveGuardsPreventTimeoutSettlingAndBudgetLoops(t *testing.T) {
 	newTestServer := func(task *Task) *Server {
 		e := NewEngine(nil)
@@ -256,7 +257,7 @@ func TestReviveGuardsPreventTimeoutSettlingAndBudgetLoops(t *testing.T) {
 		}
 	})
 
-	t.Run("terminal task with exhausted budget cannot be revived", func(t *testing.T) {
+	t.Run("agent revival refuses a task whose run budget is exhausted", func(t *testing.T) {
 		t.Setenv("ARTEX_TASK_BUDGET_TOKENS", "250000")
 		t.Setenv("ARTEX_TASK_BUDGET_TURNS", "")
 		t.Setenv("ARTEX_INTENT_BUDGET_TOKENS", "30000")
@@ -266,8 +267,8 @@ func TestReviveGuardsPreventTimeoutSettlingAndBudgetLoops(t *testing.T) {
 			s := newTestServer(task)
 			l := s.engine.budgetFor(task.ID)
 			l.RestoreSpend(agent.Spend{Tokens: 250_000, Turns: 20})
-			if _, err := s.admitTask(task, "resume"); err == nil || !strings.Contains(err.Error(), "budget is exhausted") {
-				t.Fatalf("admitTask on budget-exhausted %s task = %v, want budget exhaustion refusal", status, err)
+			if !s.engine.budgetBlocksPlan(task.ID) {
+				t.Fatal("an exhausted ledger must still block a planner round")
 			}
 			if _, err := s.admitTaskWhen(task, "resume", false, true); err == nil {
 				t.Fatalf("agent revival on budget-exhausted %s task succeeded, want refusal", status)

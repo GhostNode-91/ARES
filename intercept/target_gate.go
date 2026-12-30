@@ -72,16 +72,19 @@ func (s dbTargetStore) ActivePins(scope db.TargetScopeRef, host string, port int
 }
 
 func (s dbTargetStore) EgressGrants(scope db.TargetScopeRef) ([]db.ScopeEgress, error) {
-	if scope.TaskID == 0 {
-		return nil, nil // a conversation scope has no task egress grants
-	}
-	grants, err := s.d.TaskEgressGrants(scope.TaskID)
-	if err != nil {
-		return nil, err
+	var grants []db.ScopeEgress
+	if scope.TaskID != 0 {
+		var err error
+		grants, err = s.d.TaskEgressGrants(scope.TaskID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// The public vulnerability databases the sandbox allowlist accepts without
 	// an operator decision (researchsources) must not open a gate prompt either:
-	// the gate would hold a call the proxy is about to allow.
+	// the gate would hold a call the proxy is about to allow. Apply them to
+	// conversations too: a conversation scope has no task grants, but the
+	// packaged reference list is server-wide and read-only.
 	for _, d := range researchsources.Domains() {
 		grants = append(grants, db.ScopeEgress{Kind: "domain", Value: d})
 	}

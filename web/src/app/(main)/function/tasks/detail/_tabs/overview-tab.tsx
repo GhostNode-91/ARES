@@ -890,7 +890,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             </label>
             <span className="text-muted-foreground text-xs">
               {t(
-                "On: hosts the agent names with add_task_scope are approved at once, and the sandbox can reach them. Off: they stay coverage-only until you approve them.",
+                "On: the hosts the agent names and the hosts its tools discover are approved at once, and the sandbox can reach them. Off: they stay coverage-only until you approve them.",
               )}
             </span>
           </div>

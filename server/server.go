@@ -968,6 +968,14 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "GET /api/llm/records/tasks", perm.Authenticated, s.pgLLMTasks)
 	s.handle(mux, "GET /api/llm/records/by-model", perm.Authenticated, s.pgTokenByModel) // aggregate this task's token usage by model
 	s.handle(mux, "GET /api/llm/records/{id}", perm.Authenticated, s.pgGetLLMRecord)
+	// Outbound proxy pool: saved proxies, one active at a time; addresses stay masked.
+	s.handle(mux, "GET /api/proxies", perm.Authenticated, s.proxyList)
+	s.handle(mux, "POST /api/proxies", perm.Authenticated, s.proxyCreate)
+	s.handle(mux, "POST /api/proxies/import", perm.Authenticated, s.proxyImport)
+	s.handle(mux, "POST /api/proxies/{id}/check", perm.Authenticated, s.proxyCheck)
+	s.handle(mux, "POST /api/proxies/{id}/activate", perm.Authenticated, s.proxyActivate)
+	s.handle(mux, "PATCH /api/proxies/{id}", perm.Authenticated, s.proxyUpdate)
+	s.handle(mux, "DELETE /api/proxies/{id}", perm.Authenticated, s.proxyDelete)
 	s.handle(mux, "GET /api/settings", perm.Authenticated, s.getSettings)
 	s.handle(mux, "PUT /api/settings", perm.Authenticated, s.putSettings)
 	s.handle(mux, "GET /api/settings/noise", perm.Authenticated, s.noiseStatus) // current noise profile + per-host counters (no reset)
@@ -4069,7 +4077,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"global_proxy":             maskedSecret(s.m.GlobalProxy()), // global egress proxy, masked when set, "" = direct
 		"global_proxy_set":         s.m.GlobalProxy() != "",
 		"python_interpreter":       strings.TrimSpace(pyStored), // user/auto-set value (empty = use runtime detection)
-		"workers":                  s.m.Workers(),               // number of concurrent worker agents (default 3); applies to tasks started afterwards
+		"workers":                  s.m.Workers(),               // number of concurrent worker agents (default 8); applies to tasks started afterwards
 		"task_concurrency_enabled": concOn,                      // task concurrency cap switch (default off)
 		"task_concurrency_limit":   concLimit,                   // max simultaneously running tasks (default 5 when enabled)
 		// LLM failover pool. Default off; when on, agents on the global active profile automatically
@@ -4382,6 +4390,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, err.Error())
 			return
 		}
+		// A proxy typed by hand takes over from the pool: clear the pool's active
+		// flag so the page and the live egress never disagree.
+		if err := s.m.pg.ClearProxyActive(); err != nil {
+			log.Printf("[proxy-pool] clear active after manual proxy: %v", err)
+		}
 		changed = true // capture-off egress is baked into agents at build time → rebuild
 	}
 	if req.WebSearchEnabled != nil || req.WebSearchBackend != nil || req.BraveKey != nil || req.TavilyKey != nil || req.KeenableKey != nil || req.WebSearchProxy != nil {
@@ -4655,7 +4668,7 @@ func (s *Server) startTaskChat(t *Task, turn taskChatTurn) (mode, reply string, 
 				s.engine.emitActivity(t, rec)
 			}
 			maTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
-			resume := func() { s.reviveTask(t) } // an operator turn in the chat adds a goal → resumes the task like the console; the admission guards still refuse a settling or budget-exhausted task
+			resume := func() { s.reviveTask(t) } // an operator turn in the chat adds a goal → resumes the task like the console; a settling task is still refused, and a budget-exhausted one starts a new run with its own budget window
 			// Splice the list of [absolute paths] of uploaded attachments into the message sent to the agent; it uses them to open files via Read/Bash.
 			// mainDir = the main agent's run directory (its CWD, tasks/<id>/main), the same call as chatUpload's target dir and the agent itself.
 			mainDir := agent.EnsureRunDir(s.m.dir, maTaskID, 0)

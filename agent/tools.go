@@ -2941,7 +2941,7 @@ func (t *ToolSet) leaseStatus() actool.CoreTool {
 // instead of burning turns or sleeping in Bash.
 func (t *ToolSet) waitForLease() actool.CoreTool {
 	return readTool("wait_for_lease",
-		"Wait server-side (without Bash sleep) for a host's per-task mutation lease to become free, be released, or become stale per ARTEX_STATEFUL_LEASE_TTL_S. Default max_wait_s=120, cap 300. When a worker calls this, it acquires the lease immediately upon availability.",
+		"Wait server-side (without Bash sleep) for a host's per-task mutation lease to become free, be released, or become stale per ARTEX_STATEFUL_LEASE_TTL_S. The lease is held for the whole run of the intent that mutates the host, so a wait usually ends in busy: keep it short. Default max_wait_s=20, cap 60. On busy, do read-only work on the host or report blocked instead of waiting again.",
 		obj(map[string]any{
 			"host":       str("target hostname whose mutation lease to wait for"),
 			"max_wait_s": intp("maximum seconds to wait (default 120, max 300)"),

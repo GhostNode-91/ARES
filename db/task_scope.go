@@ -128,21 +128,27 @@ func (s *AssetStore) upsertTaskScope(ts TaskScope) error {
 // AddAutoScope records the conservative task scope implied by ONE explicitly-inserted
 // asset item (source='auto'). MUST be called only from insertAssets' top-level loop —
 // never from a db-layer side effect (linkHostAssets), so derived assets do not blindly expand the scope.
-// Rule: scope granularity follows the asset's own type. taskID<=0 → no-op.
-// The asset comes from target-derived content, so the row counts toward coverage and
-// list_untested_assets only under a declared domain or IP root (declaredScopeFilter).
+// Rule: scope granularity follows the asset's own type: one precise host or one
+// single-address CIDR, never a whole domain. taskID<=0 → no-op.
+// The task's agent_scope_auto_approve switch is the operator's standing consent for
+// this task, so it decides whether the row grants sandbox egress at once (approved)
+// or stays coverage-only. Provenance is kept either way: source stays 'auto'.
 func (s *AssetStore) AddAutoScope(taskID int64, assetType, domain, rawURL, ip string) error {
 	if taskID <= 0 {
 		return nil
 	}
+	approved, _ := s.AgentScopeAutoApprove(taskID)
+	add := func(kind, dom, netVal string) error {
+		return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: kind, Domain: dom, Net: netVal, ApprovedByOperator: approved})
+	}
 	switch assetType {
 	case "root_domain":
 		if d := DomainKey(domain); d != "" {
-			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "root_domain", Domain: d})
+			return add("root_domain", d, "")
 		}
 	case "subdomain":
 		if d := DomainKey(domain); d != "" {
-			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "subdomain", Domain: d})
+			return add("subdomain", d, "")
 		}
 	case "service", "endpoint":
 		host := domain
@@ -151,24 +157,24 @@ func (s *AssetStore) AddAutoScope(taskID int64, assetType, domain, rawURL, ip st
 		}
 		host = DomainKey(host)
 		if host != "" && net.ParseIP(host) == nil {
-			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "subdomain", Domain: host})
+			return add("subdomain", host, "")
 		}
 		// IP-literal host or no host → fall back to ip scope if we have one.
 		if c := ipToHostCIDR(ip); c != "" {
-			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "ip", Net: c})
+			return add("ip", "", c)
 		}
 	case "ip":
 		if c := ipToHostCIDR(ip); c != "" {
-			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "ip", Net: c})
+			return add("ip", "", c)
 		}
 	}
 	return nil
 }
 
 // AddOperatorScope records an operator-approved task_scope row from an
-// authenticated operator API/UI path. This is the ONLY scope-addition helper
-// that sets approved_by_operator=true (in addition to TaskCreateOptions.CompanyIDs
-// at task creation). AddAgentScope and AddAutoScope always leave it false.
+// authenticated operator API/UI path. It always sets approved_by_operator=true (as
+// do TaskCreateOptions.CompanyIDs at task creation and, while the task's switch is
+// on, AddAgentTaskScope and AddAutoScope). AddAgentScope always leaves it false.
 // The task_scope row and a company grant's egress snapshot commit together.
 func (s *AssetStore) AddOperatorScope(taskID int64, kind, value, reason string) (TaskScope, error) {
 	if s.tx != nil {
@@ -194,9 +200,9 @@ func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source str
 	return s.addScopeInternal(taskID, kind, value, reason, source, false)
 }
 
-// AgentScopeAutoApprove reports the task's switch that turns the agent's own scope
-// additions into operator-approved scope. A missing row or column reads as on, the
-// same default the schema sets.
+// AgentScopeAutoApprove reports the task's switch that turns the scope the agent adds
+// (add_task_scope and the hosts insert_assets discovers) into operator-approved scope.
+// A missing row or column reads as on, the same default the schema sets.
 func (s *AssetStore) AgentScopeAutoApprove(taskID int64) (bool, error) {
 	var on bool
 	err := s.db.QueryRow(`SELECT COALESCE(agent_scope_auto_approve, true) FROM tasks WHERE id=$1`, taskID).Scan(&on)

@@ -96,6 +96,13 @@ services:
       ARTEX_TASK_BUDGET_TURNS: ${ARTEX_TASK_BUDGET_TURNS:-}
       ARTEX_INTENT_BUDGET_TOKENS: ${ARTEX_INTENT_BUDGET_TOKENS:-}
       ARTEX_INTENT_BUDGET_TURNS: ${ARTEX_INTENT_BUDGET_TURNS:-}
+      # ROI stop (no useful finding = medium/high/critical): unset = 30m without
+      # useful finding / 60m hard cap; ARTEX_ROI_INTENT_QUIET (default off) also
+      # requires no new intent for that long; "off" disables one rule; 1 disables all.
+      ARTEX_ROI_IDLE_AFTER: ${ARTEX_ROI_IDLE_AFTER:-}
+      ARTEX_ROI_INTENT_QUIET: ${ARTEX_ROI_INTENT_QUIET:-}
+      ARTEX_ROI_HARD_AFTER: ${ARTEX_ROI_HARD_AFTER:-}
+      ARTEX_ROI_DISABLED: ${ARTEX_ROI_DISABLED:-}
       # Agent execution runs in disposable per-task worker containers. The
       # runner is part of this compose file; its token must be set in .env.
       ARTEX_SANDBOX: ${ARTEX_SANDBOX:-required}
@@ -131,6 +138,9 @@ services:
       - ${ARTEX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
       - ./data/tasks:/app/data/tasks
       - ./data/egress-audit:/app/data/egress-audit
+      # Expose the host skills tree to the runner so it can resolve the host
+      # path backing /app/skills and bind-mount it read-only into workers.
+      - ./skills:/app/skills:ro
     environment:
       DOCKER_SOCK: /var/run/docker.sock
       ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}

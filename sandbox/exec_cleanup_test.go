@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -128,5 +129,62 @@ func TestExecCommandExit124BeforeTimeoutKeepsWorker(t *testing.T) {
 	}
 	if tc.workerID != "worker-1" || f.seen("DELETE /containers/worker-1") {
 		t.Fatal("worker removed after the command's own exit 124")
+	}
+}
+
+// dockerFrame builds one multiplexed Docker stream frame (1 = stdout, 2 = stderr).
+func dockerFrame(stream byte, payload string) []byte {
+	frame := []byte{stream, 0, 0, 0, 0, 0, 0, byte(len(payload))}
+	return append(frame, payload...)
+}
+
+// When the worker has no free process slot, the command fails with a fork error
+// and exit 127. Exec must kill the task's leftover processes and run the command
+// again, so the agent gets its result instead of paying LLM turns for retries.
+func TestExecRecoversFromProcessLimit(t *testing.T) {
+	f := &fakeDocker{
+		execStreams: [][]byte{
+			dockerFrame(2, "bash: fork: retry: resource temporarily unavailable\n"),
+			dockerFrame(1, "ok\n"),
+		},
+		exitCodes: []int{127, 0}, // the refused command, then the retry
+	}
+	b := newFakeDockerBackend(t, f)
+	tc := seedTask(b, "t1", "worker-1", "proxy-1", "artex-task-t1")
+	tc.scopeHash = scopeFingerprint(nil, nil)
+	res, err := b.Exec(context.Background(), "t1", ExecRequest{Argv: []string{"bash", "-c", "echo ok"}, TimeoutMS: 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "ok") {
+		t.Fatalf("command not rerun after the process-limit refusal: %+v", res)
+	}
+	if !strings.Contains(res.Stderr, "leftover processes") {
+		t.Fatalf("recovery not reported to the agent: %q", res.Stderr)
+	}
+	if tc.workerID != "worker-1" || f.seen("DELETE /containers/worker-1") {
+		t.Fatal("recovery removed the worker")
+	}
+}
+
+// When the limit is still reached after the cleanup, the agent gets a message
+// that tells it to stop retrying instead of a bare exit 127.
+func TestExecProcessLimitStillReachedTellsAgentToStop(t *testing.T) {
+	f := &fakeDocker{
+		execStreams: [][]byte{
+			dockerFrame(2, "sh: 0: Cannot fork\n"),
+			dockerFrame(2, "sh: 0: Cannot fork\n"),
+		},
+		exitCodes: []int{127, 127},
+	}
+	b := newFakeDockerBackend(t, f)
+	tc := seedTask(b, "t1", "worker-1", "proxy-1", "artex-task-t1")
+	tc.scopeHash = scopeFingerprint(nil, nil)
+	res, err := b.Exec(context.Background(), "t1", ExecRequest{Argv: []string{"bash", "-c", "echo ok"}, TimeoutMS: 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ExitCode != 127 || !strings.Contains(res.Stderr, "do not retry") {
+		t.Fatalf("persistent process limit not explained: %+v", res)
 	}
 }

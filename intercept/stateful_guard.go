@@ -33,8 +33,13 @@ const (
 	DefaultStatefulLeaseTTL    = 900 * time.Second
 	maxStatefulLeaseTTLSeconds = 86400 // 24h cap to prevent time.Duration overflow
 
-	DefaultLeaseWait = 120 * time.Second
-	MaxLeaseWait     = 300 * time.Second
+	// A worker waits at most a few seconds for a host another intent is mutating:
+	// the wait happens inside an agent turn, so a long wait is pure lost time (the
+	// intent's wall-clock budget keeps running). The holder normally keeps the host
+	// for its whole run, so a longer wait would almost never succeed. The worker
+	// gets "busy" fast and moves to read-only work, as its prompt already says.
+	DefaultLeaseWait = 20 * time.Second
+	MaxLeaseWait     = 60 * time.Second
 )
 
 // StatefulGuardEnabled reports whether the stateful target guard is enabled
@@ -107,6 +112,11 @@ type StatefulTargetGuard struct {
 	baselines map[string]bool          // taskID+"\x00"+host -> true once read-only GET completed
 	now       func() time.Time
 	ttl       time.Duration
+	// holderLive reports whether a holding intent is still running. It is the
+	// durable answer to "did the holder finish?": a lease is released when its
+	// intent ends, but a crash, a pause or a missed call site would otherwise pin
+	// the host for the whole heartbeat TTL (900s). Called WITHOUT the guard lock.
+	holderLive func(intentID int64) bool
 }
 
 func NewStatefulTargetGuard() *StatefulTargetGuard {
@@ -124,6 +134,18 @@ func (g *StatefulTargetGuard) SetClock(fn func() time.Time) {
 	}
 	g.mu.Lock()
 	g.now = fn
+	g.mu.Unlock()
+}
+
+// SetHolderLive installs the "is this intent still running?" callback used to
+// free a lease whose holder ended without releasing it. A nil callback keeps the
+// heartbeat TTL as the only rule.
+func (g *StatefulTargetGuard) SetHolderLive(fn func(intentID int64) bool) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	g.holderLive = fn
 	g.mu.Unlock()
 }
 
@@ -261,40 +283,64 @@ func (g *StatefulTargetGuard) AcquireMutationLeaseStatus(taskID, host string, in
 	}
 	chost := canonicalHost(host)
 	key := taskID + "\x00" + chost
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	now := g.clockNow()
-	ttl := g.effectiveTTL()
-
-	if entry, ok := g.leases[key]; ok && entry.intentID != 0 {
-		if entry.intentID == intentID {
-			entry.lastBeat = now
+	for {
+		g.mu.Lock()
+		now := g.clockNow()
+		ttl := g.effectiveTTL()
+		entry, held := g.leases[key]
+		if !held || entry.intentID == 0 || entry.intentID == intentID {
+			if held && entry.intentID == intentID {
+				entry.lastBeat = now
+			} else {
+				entry = mutationLease{intentID: intentID, acquiredAt: now, lastBeat: now}
+			}
 			g.leases[key] = entry
+			g.mu.Unlock()
 			return true, buildLeaseStatus(chost, entry, now, ttl)
 		}
-		beatAge := nonNegDuration(now.Sub(entry.lastBeat))
-		if beatAge < ttl {
-			return false, buildLeaseStatus(chost, entry, now, ttl)
+		holder := entry.intentID
+		live := g.holderLive
+		if nonNegDuration(now.Sub(entry.lastBeat)) < ttl && live == nil {
+			st := buildLeaseStatus(chost, entry, now, ttl)
+			g.mu.Unlock()
+			return false, st
 		}
-		heldAge := nonNegDuration(now.Sub(entry.acquiredAt))
-		slog.Warn("[stateful-guard] taking over stale mutation lease",
+		g.mu.Unlock()
+		// Ask whether the holder still runs WITHOUT the lock: the lookup reads the
+		// database and must not block every other lease operation.
+		running := live == nil || live(holder)
+		g.mu.Lock()
+		cur, still := g.leases[key]
+		if !still || cur.intentID != holder {
+			g.mu.Unlock()
+			continue // the lease changed hands while we asked: decide again
+		}
+		now = g.clockNow()
+		ttl = g.effectiveTTL()
+		stale := nonNegDuration(now.Sub(cur.lastBeat)) >= ttl
+		if running && !stale {
+			st := buildLeaseStatus(chost, cur, now, ttl)
+			g.mu.Unlock()
+			return false, st
+		}
+		reason := "stale"
+		if !running {
+			reason = "holder not running"
+		}
+		slog.Warn("[stateful-guard] taking over mutation lease ("+reason+")",
 			"task_id", taskID,
 			"host", chost,
-			"old_holder_intent_id", entry.intentID,
+			"old_holder_intent_id", holder,
 			"new_holder_intent_id", intentID,
-			"held_age_s", int64(heldAge/time.Second),
-			"last_heartbeat_age_s", int64(beatAge/time.Second),
+			"held_age_s", int64(nonNegDuration(now.Sub(cur.acquiredAt))/time.Second),
+			"last_heartbeat_age_s", int64(nonNegDuration(now.Sub(cur.lastBeat))/time.Second),
 			"ttl_s", int64(ttl/time.Second),
 		)
+		entry = mutationLease{intentID: intentID, acquiredAt: now, lastBeat: now}
+		g.leases[key] = entry
+		g.mu.Unlock()
+		return true, buildLeaseStatus(chost, entry, now, ttl)
 	}
-
-	entry := mutationLease{
-		intentID:   intentID,
-		acquiredAt: now,
-		lastBeat:   now,
-	}
-	g.leases[key] = entry
-	return true, buildLeaseStatus(chost, entry, now, ttl)
 }
 
 // WaitForMutationLease polls the internal guard (never the network) until the

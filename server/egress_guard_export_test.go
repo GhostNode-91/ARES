@@ -55,6 +55,12 @@ func TestEgressGuardExportMatchesSandboxPolicy(t *testing.T) {
 
 	a := newEgressGuardExportTask(t, pg, "egress-export-a-"+sfx)
 	b := newEgressGuardExportTask(t, pg, "egress-export-b-"+sfx)
+	// Task a has no standing consent for what its agent adds, so the auto row
+	// below stays coverage-only and must not reach the export.
+	switchOff := false
+	if _, err := pg.UpdateTask(a, db.TaskPatch{AgentScopeAutoApprove: &switchOff}); err != nil {
+		t.Fatalf("UpdateTask switch off: %v", err)
+	}
 
 	for _, in := range []struct{ kind, value string }{
 		{"subdomain", opDom},

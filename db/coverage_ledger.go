@@ -38,6 +38,11 @@ const (
 // per run: a revive to running clears it (ApplyTaskAdmission, SetStatus).
 const EndReasonBudget = "budget"
 
+// EndReasonROI is the tasks.end_reason of a run stopped by the ROI watchdog
+// (server/engine_roi.go): no useful finding for too long. Same settle sequence
+// as the budget wrap-up; the timeout state is reused.
+const EndReasonROI = "roi"
+
 // Ledger field limits (characters, after normalisation). Over a limit the write
 // is refused, never truncated.
 const (

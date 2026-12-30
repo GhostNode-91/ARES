@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"github.com/Autumn-27/artex/agent"
+	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/llmrec"
 )
 
@@ -31,13 +32,16 @@ func (e *Engine) budgetFor(taskID string) *agent.BudgetLedger {
 // StopTask deletes the ledger in this same process. The in-memory sink runs
 // before the row is inserted, so a call that happens after this seed is
 // counted once. A nil ledger means no budget is configured and nothing is read.
-// The restore does not rebuild per-worker averages, so the next worker estimate
-// starts from the defaults until a worker finishes against this ledger.
+// Only the current run counts (tasks.run_budget_since), so a revive starts with
+// a full allowance instead of the lifetime spend that had already exhausted the
+// cap and refused every revive. The restore does not rebuild per-worker
+// averages, so the next worker estimate starts from the defaults until a worker
+// finishes against this ledger.
 func (e *Engine) seedBudget(taskID string, ledger *agent.BudgetLedger) {
 	if ledger == nil || e == nil || e.m == nil || e.m.pg == nil || taskID == "" {
 		return
 	}
-	tokens, turns, err := e.m.pg.TaskLLMSpend(taskID)
+	tokens, turns, err := e.m.pg.TaskRunLLMSpend(taskID)
 	if err != nil {
 		log.Printf("[budget] task %s: cannot restore spend from llm_usage: %v", taskID, err)
 		return
@@ -66,7 +70,7 @@ func (e *Engine) budgetStop(ctx context.Context, t *Task) bool {
 	if l.BeginWrapup() {
 		log.Printf("[budget] task %s cannot afford another planner+worker cycle (planner estimate %d tokens / %d turns, worker estimate %d tokens / %d turns), forced wrap-up",
 			t.ID, st.PlannerEstimate.Tokens, st.PlannerEstimate.Turns, st.Estimate.Tokens, st.Estimate.Turns)
-		e.settleTask(ctx, t, true)
+		e.settleTask(ctx, t, db.EndReasonBudget)
 	}
 	return true
 }

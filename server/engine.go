@@ -160,6 +160,7 @@ type Engine struct {
 	inflight     sync.Map // taskID -> *int64, count of in-flight planner.Plan + worker.Execute (for drain)
 	coordStarted sync.Map // taskID -> bool, whether the deadline coordinator has started (deduplicated across Run/reload)
 	budgets      sync.Map // taskID -> *agent.BudgetLedger, run budget meter (nil = no budget configured; see engine_budget.go)
+	roiStates    sync.Map // taskID -> *roiState, pause bookkeeping for the ROI stop (see engine_roi.go)
 
 	// resolve returns a task's dedicated planner/worker (wired by the server as the
 	// authoritative task-router). nil,nil means this task is deliberately unavailable
@@ -1093,6 +1094,9 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 
 	// runRound runs one planning round (with debounce coalescing + the guards). src is only used to tell the trigger source apart in logs.
 	runRound := func(src string) {
+		// ROI bookkeeping: record user pause/resume so paused time does not count
+		// as idle time for the ROI stop.
+		e.roiObserve(t.ID, t.lifecycleSnapshot().Paused, time.Now())
 		// debounce: coalesce a burst of changes into one planning round
 		timer := time.NewTimer(e.debounce)
 	drain:
@@ -1144,6 +1148,12 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 				}
 			}
 			return // the goalless branch never enters planner.Plan
+		}
+		// ROI stop (D1): no useful finding (medium/high/critical) for 30 min and no
+		// new intent for 15 min, or 60 min with no useful finding → settle like the
+		// run budget (end_reason="roi"). Pure Go, no LLM call.
+		if e.roiStop(ctx, t) {
+			return
 		}
 		// Run budget (off by default): no worker affordable any more → the forced
 		// wrap-up (once) instead of a normal round.
@@ -1531,7 +1541,16 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		}
 	}
 	var controlErr error
-	defer func() { completeWork(controlErr) }()
+	defer func() {
+		// The intent is done: drop the mutation leases it still holds on its hosts.
+		// Nothing else releases them, so without this the next intent on the same
+		// host waits for the heartbeat TTL (default 900s) even though the holder
+		// already finished; wait_for_lease then burns its whole 300s cap and fails.
+		if sg := e.statefulGuardForTask(); sg != nil {
+			sg.ReleaseIntent(t.ID, intent.ID)
+		}
+		completeWork(controlErr)
+	}()
 	if action == "pause" {
 		controlErr = t.Store.SettleIntentClaim(intent.ID, token, "paused")
 		if controlErr != nil {
@@ -1755,6 +1774,12 @@ func (e *Engine) statefulGuardForTask() *intercept.StatefulTargetGuard {
 	}
 	e.statefulGuardOnce.Do(func() {
 		e.statefulGuard = intercept.NewStatefulTargetGuard()
+		// A lease is released when its intent ends, but a crash or a missed path
+		// must not pin the host for the whole 900s heartbeat TTL: the guard asks
+		// the database whether the holder still runs before it waits on it.
+		if e.m != nil && e.m.pg != nil {
+			e.statefulGuard.SetHolderLive(e.m.pg.IntentRunning)
+		}
 	})
 	return e.statefulGuard
 }

@@ -179,12 +179,32 @@ func (w *workRoot) rel(p string) (string, error) {
 	if p == "" {
 		return ".", nil
 	}
+	// Worker-facing paths use the container's /workspace root, which maps to the
+	// task directory; the file tool's root is the intent directory below it. Accept
+	// /workspace and /workspace/<intent>/... so a model that reasons in container
+	// paths can still reach its own intent files instead of failing every call.
 	if filepath.IsAbs(p) {
-		r, err := filepath.Rel(w.dir, filepath.Clean(p))
-		if err != nil {
-			return "", errOutsideWorkDir
+		clean := filepath.Clean(p)
+		if clean == "/workspace" || strings.HasPrefix(clean, "/workspace/") {
+			relp := strings.TrimPrefix(clean, "/workspace")
+			relp = strings.TrimPrefix(relp, "/")
+			base := filepath.Base(w.dir)
+			if relp == base {
+				relp = "."
+			} else if strings.HasPrefix(relp, base+"/") {
+				relp = strings.TrimPrefix(relp, base+"/")
+			}
+			if relp == "" {
+				relp = "."
+			}
+			p = relp
+		} else {
+			r, err := filepath.Rel(w.dir, clean)
+			if err != nil {
+				return "", errOutsideWorkDir
+			}
+			p = r
 		}
-		p = r
 	}
 	p = filepath.Clean(p)
 	if !filepath.IsLocal(p) {

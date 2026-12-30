@@ -74,6 +74,20 @@ const QUICK_FILTER_GROUPS: { label: string; filters: { label: string; token: str
     ],
   },
   {
+    label: "Cloud & Active Directory",
+    filters: [
+      { label: "AWS", token: "cloud.provider:Amazon" },
+      { label: "Azure", token: "cloud.provider:Azure" },
+      { label: "Google Cloud", token: "cloud.provider:Google" },
+      { label: "DigitalOcean", token: "cloud.provider:DigitalOcean" },
+      // Domain controllers answer Kerberos, LDAP and SMB together.
+      { label: "Active Directory", token: "port:88,389,445 os:Windows" },
+      { label: "Kerberos", token: "port:88 kerberos" },
+      { label: "LDAP", token: "port:389 ldap" },
+      { label: "Windows RDP", token: "port:3389 os:Windows" },
+    ],
+  },
+  {
     label: "Region & risk",
     filters: [
       { label: "France", token: "country:FR" },
@@ -118,6 +132,9 @@ export default function TargetSearchPage() {
   const [searching, setSearching] = React.useState(false);
   const [resp, setResp] = React.useState<TargetSearchResponse | null>(null);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
+  // Shodan marks many results with the "honeypot" tag, but the tag filter
+  // itself is reserved to Corporate API plans. Hide those rows on our side.
+  const [hideHoneypots, setHideHoneypots] = React.useState(true);
 
   const [asking, setAsking] = React.useState(false);
 
@@ -209,12 +226,17 @@ export default function TargetSearchPage() {
   };
 
   const results = resp?.results ?? [];
+  const visibleResults = React.useMemo(
+    () => (hideHoneypots ? results.filter((r) => !r.tags.includes("honeypot")) : results),
+    [results, hideHoneypots],
+  );
+  const hiddenHoneypots = results.length - visibleResults.length;
   const pageCount = resp ? Math.min(10, Math.max(1, Math.ceil(resp.total / 100))) : 1;
   const keyConfigured = Boolean(cfg?.configured);
   const keyUsable = keyConfigured && cfg?.valid !== false;
   // Warn before the plan runs dry: 100 credits a month go fast with paging.
   const creditsLow = keyUsable && (cfg?.query_credits ?? 0) <= 10;
-  const selectedRows = results.filter((r) => selected.has(rowKey(r)));
+  const selectedRows = visibleResults.filter((r) => selected.has(rowKey(r)));
   const selectedIPs = Array.from(new Set(selectedRows.map((r) => r.ip)));
 
   const toggleRow = (key: string) => {
@@ -227,7 +249,7 @@ export default function TargetSearchPage() {
   };
 
   const toggleAll = (checked: boolean) => {
-    setSelected(checked ? new Set(results.map(rowKey)) : new Set());
+    setSelected(checked ? new Set(visibleResults.map(rowKey)) : new Set());
   };
 
   const copyIPs = async () => {
@@ -474,6 +496,21 @@ export default function TargetSearchPage() {
               <span className="text-muted-foreground text-sm">
                 {t("{count} selected", { count: selected.size })}
               </span>
+              <label className="flex cursor-pointer items-center gap-1.5 text-sm">
+                <Checkbox
+                  checked={hideHoneypots}
+                  onCheckedChange={(v) => {
+                    setHideHoneypots(v === true);
+                    setSelected(new Set());
+                  }}
+                />
+                {t("Hide honeypots")}
+                {hiddenHoneypots > 0 && (
+                  <span className="text-muted-foreground text-xs">
+                    ({t("{count} hidden", { count: hiddenHoneypots })})
+                  </span>
+                )}
+              </label>
               <div className="flex-1" />
               <Select value={companyId} onValueChange={setCompanyId}>
                 <SelectTrigger className="w-56" size="sm">
@@ -502,7 +539,7 @@ export default function TargetSearchPage() {
                   <TableRow>
                     <TableHead className="w-10">
                       <Checkbox
-                        checked={results.length > 0 && selected.size === results.length}
+                        checked={visibleResults.length > 0 && selected.size === visibleResults.length}
                         onCheckedChange={(v) => toggleAll(v === true)}
                         aria-label={t("Select all")}
                       />
@@ -516,14 +553,16 @@ export default function TargetSearchPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {results.length === 0 ? (
+                  {visibleResults.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={7} className="text-muted-foreground text-center">
-                        {t("No host matches this query.")}
+                        {results.length > 0
+                          ? t("All hosts on this page are marked as honeypots. Untick Hide honeypots to show them.")
+                          : t("No host matches this query.")}
                       </TableCell>
                     </TableRow>
                   ) : (
-                    results.map((r) => {
+                    visibleResults.map((r) => {
                       const key = rowKey(r);
                       return (
                         <TableRow key={key} data-state={selected.has(key) ? "selected" : undefined}>

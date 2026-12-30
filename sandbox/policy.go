@@ -347,8 +347,11 @@ func (p *EgressPolicy) logDecision(host string, port int, ip, protocol, decision
 // ScopeCIDRs (blocking IMDS, loopback, RFC1918, and arbitrary non-scope IPs).
 // Domains must match ScopeDomains and must resolve, and every resolved address
 // must be allowed: a lookup error or an empty answer is a denial, and so is a
-// name answering a public address next to a private/IMDS/IPv6 one. CheckURL
-// pins nothing, and the connection may be made by someone else (a proxy, the
+// name answering a public address next to a private/IMDS one. A public IPv6
+// answer next to a public IPv4 one is accepted, because the dial pins an IPv4
+// address and IPv6 stays denied everywhere: refusing the whole name kept every
+// dual-stack site (nvd.nist.gov behind Cloudflare) out of reach. CheckURL pins
+// nothing, and the connection may be made by someone else (a proxy, the
 // browser) that picks any of the answers.
 func (p *EgressPolicy) CheckURL(ctx context.Context, rawURL string) error {
 	rawURL = strings.TrimSpace(rawURL)
@@ -389,9 +392,42 @@ func (p *EgressPolicy) CheckURL(ctx context.Context, rawURL string) error {
 	}
 	for _, addr := range addrs {
 		addr = addr.Unmap()
-		if !p.ipInScopeCIDR(addr) && isDefaultDeniedAddr(addr) {
-			return fmt.Errorf("egress denied: %q resolved to disallowed/private/IPv6 address %s", host, addr)
+		if p.ipInScopeCIDR(addr) {
+			continue
 		}
+		if !isDefaultDeniedAddr(addr) {
+			continue
+		}
+		if publicIPv6(addr) {
+			continue // never dialled: the IPv4 answer is the one pinned
+		}
+		return fmt.Errorf("egress denied: %q resolved to disallowed/private/IPv6 address %s", host, addr)
+	}
+	if !anyDialableAddr(p, addrs) {
+		return fmt.Errorf("egress denied: %q resolved only to disallowed/private/IPv6 address %s", host, addrs[0].Unmap())
 	}
 	return nil
+}
+
+// publicIPv6 reports a globally routable IPv6 answer. IPv6 is never dialled
+// (isDefaultDeniedAddr denies every IPv6 address), so such an answer next to a
+// usable IPv4 one says nothing about where the connection goes.
+func publicIPv6(addr netip.Addr) bool {
+	if !addr.Is6() || addr.Is4In6() {
+		return false
+	}
+	return !addr.IsPrivate() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast() &&
+		!addr.IsLinkLocalMulticast() && !addr.IsMulticast() && !addr.IsUnspecified()
+}
+
+// anyDialableAddr reports whether at least one answer is a usable target: an
+// address inside the scope CIDRs, or a public IPv4 address.
+func anyDialableAddr(p *EgressPolicy, addrs []netip.Addr) bool {
+	for _, addr := range addrs {
+		addr = addr.Unmap()
+		if p.ipInScopeCIDR(addr) || !isDefaultDeniedAddr(addr) {
+			return true
+		}
+	}
+	return false
 }

@@ -165,6 +165,12 @@ func TestSandboxScopeDriftBlockedAcrossProxyWebFetchAndBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTaskWithOptions unscoped: %v", err)
 	}
+	// This case is about rows that no standing consent covers: turn the task's
+	// agent_scope_auto_approve switch off (it is on by default).
+	switchOff := false
+	if _, err := pg.UpdateTask(tUnscoped.ID, db.TaskPatch{AgentScopeAutoApprove: &switchOff}); err != nil {
+		t.Fatalf("UpdateTask switch off: %v", err)
+	}
 
 	agentDom := "agent-drift-" + suffix + ".test"
 	autoDom := "auto-drift-" + suffix + ".test"
@@ -441,6 +447,59 @@ VALUES ($1, 'domain', $2, $2, false)`, halfID, "agent-row-"+suffix+".test"); err
 		t.Fatalf("spawn without a task caller must stay coverage-only: domains=%v cidrs=%v", info8.ScopeDomains, info8.ScopeCIDRs)
 	}
 	assertAllDenied(t, "no-caller-spawn", "http://api."+opCompDom+"/v1", proxy8, wf8, br8)
+
+	// -----------------------------------------------------------------------
+	// Case 6: agent_scope_auto_approve (on by default) is the operator's standing
+	// consent: a host insert_assets discovers is approved at once, so a worker is
+	// not stopped for one click per host. Turning the switch off puts the next
+	// host back into coverage-only, and turning it on again promotes that row.
+	// -----------------------------------------------------------------------
+	tSw, err := pg.CreateTaskWithOptions("switch-consent-"+suffix, "goal", db.TaskCreateOptions{})
+	if err != nil {
+		t.Fatalf("CreateTaskWithOptions switch consent: %v", err)
+	}
+	discoveredDom := "discovered-" + suffix + ".test"
+	if err := as.AddAutoScope(tSw.ID, "subdomain", discoveredDom, "", ""); err != nil {
+		t.Fatalf("AddAutoScope with the switch on: %v", err)
+	}
+	infoA, proxyA, wfA, brA := buildEnforcers(t, tSw.ID)
+	if !containsStr(infoA.ScopeDomains, discoveredDom) {
+		t.Fatalf("a discovered host must reach the sandbox while the switch is on: domains=%v", infoA.ScopeDomains)
+	}
+	if code, err := proxyA("http://" + discoveredDom + "/"); err != nil || code != http.StatusOK {
+		t.Fatalf("proxy should allow the discovered host, got code=%d err=%v", code, err)
+	}
+	if ok, body := wfA("http://" + discoveredDom + "/"); !ok {
+		t.Fatalf("WebFetch should allow the discovered host, got body=%q", body)
+	}
+	if ok, body := brA("http://" + discoveredDom + "/"); !ok || body != "NAVIGATED" {
+		t.Fatalf("browser should allow the discovered host, got ok=%v body=%q", ok, body)
+	}
+
+	if _, err := pg.UpdateTask(tSw.ID, db.TaskPatch{AgentScopeAutoApprove: &switchOff}); err != nil {
+		t.Fatalf("UpdateTask switch off: %v", err)
+	}
+	laterDom := "later-" + suffix + ".test"
+	if err := as.AddAutoScope(tSw.ID, "subdomain", laterDom, "", ""); err != nil {
+		t.Fatalf("AddAutoScope with the switch off: %v", err)
+	}
+	infoB, proxyB, wfB, brB := buildEnforcers(t, tSw.ID)
+	if containsStr(infoB.ScopeDomains, laterDom) {
+		t.Fatalf("a host discovered while the switch is off must stay coverage-only: domains=%v", infoB.ScopeDomains)
+	}
+	assertAllDenied(t, "switch-off", "http://"+laterDom+"/", proxyB, wfB, brB)
+
+	switchOn := true
+	if _, err := pg.UpdateTask(tSw.ID, db.TaskPatch{AgentScopeAutoApprove: &switchOn}); err != nil {
+		t.Fatalf("UpdateTask switch on: %v", err)
+	}
+	infoC, proxyC, _, _ := buildEnforcers(t, tSw.ID)
+	if !containsStr(infoC.ScopeDomains, laterDom) {
+		t.Fatalf("the switch on must promote the row already waiting: domains=%v", infoC.ScopeDomains)
+	}
+	if code, err := proxyC("http://" + laterDom + "/"); err != nil || code != http.StatusOK {
+		t.Fatalf("proxy should allow the promoted host, got code=%d err=%v", code, err)
+	}
 }
 
 func containsStr(list []string, want string) bool {

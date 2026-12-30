@@ -117,3 +117,20 @@ func TestCheckURLDNSDenialMessage(t *testing.T) {
 		t.Fatalf("CheckURL(lookup error) error = %q, want the underlying lookup error", err)
 	}
 }
+
+// A public IPv6 answer next to a public IPv4 one is accepted: the IPv4 answer
+// is the one pinned, and IPv6 is never dialled. This is the shape of every
+// dual-stack site (nvd.nist.gov on Cloudflare), which an IPv6-only answer rule
+// kept out of reach. A name that answers only public IPv6 is still refused.
+func TestCheckURLAllowsPublicIPv6NextToPublicIPv4(t *testing.T) {
+	p := dnsPolicy(t, nil, map[string][]string{
+		"dual.allowed.example":   {"93.184.216.34", "2606:4700:78::90:0:182"},
+		"v6only.allowed.example": {"2606:4700:78::90:0:182"},
+	})
+	if err := p.CheckURL(context.Background(), "https://dual.allowed.example/"); err != nil {
+		t.Fatalf("dual-stack public name refused: %v", err)
+	}
+	if err := p.CheckURL(context.Background(), "https://v6only.allowed.example/"); err == nil {
+		t.Fatal("IPv6-only name accepted")
+	}
+}
