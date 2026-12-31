@@ -25,6 +25,25 @@ import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 
+const TARGET_PRESETS: { label: string; goal: string }[] = [
+  {
+    label: "Recon",
+    goal: "Reconnaissance complète : sous-domaines, ports, services, technologies, endpoints et surface d'attaque.",
+  },
+  {
+    label: "Web audit",
+    goal: "Audit de sécurité web : OWASP Top 10, injections, authentification, contrôle d'accès, headers, fichiers exposés.",
+  },
+  {
+    label: "CVE check",
+    goal: "Vérifier les CVE connues des produits et versions exposés et tenter de les confirmer avec preuves.",
+  },
+  {
+    label: "CTF / lab",
+    goal: "Exploration agressive de type CTF : trouver le flag ou une preuve d'exploitation avec le maximum de résultats.",
+  },
+];
+
 type Mode = "target" | "find";
 
 export function ScanExpressDialog() {
@@ -126,6 +145,20 @@ export function ScanExpressDialog() {
 
               <div className="space-y-1.5">
                 <Label htmlFor="scan-express-brief">{t("Objective (optional)")}</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {TARGET_PRESETS.map((preset) => (
+                    <Button
+                      key={preset.label}
+                      type="button"
+                      size="xs"
+                      variant={brief === preset.goal ? "secondary" : "outline"}
+                      onClick={() => setBrief(preset.goal)}
+                      disabled={launching}
+                    >
+                      {t(preset.label)}
+                    </Button>
+                  ))}
+                </div>
                 <Textarea
                   id="scan-express-brief"
                   rows={2}

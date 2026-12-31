@@ -2691,6 +2691,9 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 		defer file.Close()
 		setDownload("application/zip", "findings-"+stamp+".zip")
 		http.ServeContent(w, r, "findings.zip", now, file)
+	case "html":
+		setDownload("text/html; charset=utf-8", "findings-"+stamp+".html")
+		_, _ = w.Write(report.FindingsHTML(fs, now))
 	case "csv":
 		setDownload("text/csv; charset=utf-8", "findings-"+stamp+".csv")
 		_, _ = w.Write(report.FindingsCSV(fs))
@@ -4056,6 +4059,19 @@ func (s *Server) publicURLSetting() string {
 	return strings.TrimSpace(v)
 }
 
+// fxRateSetting returns a positive FX rate stored under key, else def.
+func (s *Server) fxRateSetting(key string, def float64) float64 {
+	v, ok, _ := s.m.pg.GetSetting(key)
+	if !ok {
+		return def
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || f <= 0 || f > 1000 {
+		return def
+	}
+	return f
+}
+
 // costCurrencySetting returns the display/price currency (USD default).
 func (s *Server) costCurrencySetting() string {
 	v, ok, _ := s.m.pg.GetSetting(settingCostCurrency)
@@ -4132,6 +4148,9 @@ func (s *Server) settingsPayload() map[string]any {
 		"export_dir": s.exportDirSetting(),
 		// Currency for cost display and profile price entry: USD | EUR | CNY.
 		"cost_currency": s.costCurrencySetting(),
+		// FX rates from the USD base (1 USD = X EUR / X CNY).
+		"fx_usd_eur": s.fxRateSetting(settingFXUSDEUR, 0.92),
+		"fx_usd_cny": s.fxRateSetting(settingFXUSDCNY, 7.20),
 	}
 }
 
@@ -4227,6 +4246,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		ExportDir *string `json:"export_dir"`
 		// Currency for cost display and profile price entry: USD | EUR | CNY.
 		CostCurrency *string `json:"cost_currency"`
+		FXUSDEUR     *float64 `json:"fx_usd_eur"`
+		FXUSDCNY     *float64 `json:"fx_usd_cny"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -4269,6 +4290,14 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "cost_currency must be USD, EUR or CNY")
 			return
 		}
+	}
+	if req.FXUSDEUR != nil && (*req.FXUSDEUR <= 0 || *req.FXUSDEUR > 1000) {
+		writeErr(w, 400, "fx_usd_eur must be between 0 and 1000")
+		return
+	}
+	if req.FXUSDCNY != nil && (*req.FXUSDCNY <= 0 || *req.FXUSDCNY > 1000) {
+		writeErr(w, 400, "fx_usd_cny must be between 0 and 1000")
+		return
 	}
 	// Validated before any other field is written, so a bad value changes nothing.
 	var noise egress.Profile
@@ -4366,6 +4395,18 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.CostCurrency != nil {
 		if err := s.m.pg.SetSetting(settingCostCurrency, costCurrency); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.FXUSDEUR != nil {
+		if err := s.m.pg.SetSetting(settingFXUSDEUR, strconv.FormatFloat(*req.FXUSDEUR, 'f', -1, 64)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.FXUSDCNY != nil {
+		if err := s.m.pg.SetSetting(settingFXUSDCNY, strconv.FormatFloat(*req.FXUSDCNY, 'f', -1, 64)); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

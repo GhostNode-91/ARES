@@ -30,7 +30,18 @@ export type CostCurrency = "USD" | "EUR" | "CNY";
 
 const COST_SYMBOLS: Record<CostCurrency, string> = { USD: "$", EUR: "€", CNY: "¥" };
 
-/** Cost in the selected currency, e.g. $4.75, €4.75, ¥34.20. */
+// Reference FX rates from the USD base (1 USD = X EUR / X CNY). Updated from
+// /api/settings by useCostCurrency; costs are stored in USD (profile prices must
+// be entered in USD) and converted here for display.
+let FX_USD_EUR = 0.92;
+let FX_USD_CNY = 7.2;
+
+export function setFxRates(usdEur: number, usdCny: number) {
+  if (Number.isFinite(usdEur) && usdEur > 0) FX_USD_EUR = usdEur;
+  if (Number.isFinite(usdCny) && usdCny > 0) FX_USD_CNY = usdCny;
+}
+
+/** Cost in the selected currency, e.g. $4.75, €4.37, ¥34.20. Input is USD. */
 export function formatCost(
   value: number | null | undefined,
   currency: CostCurrency = "USD",
@@ -38,8 +49,9 @@ export function formatCost(
 ): string {
   if (value == null || !Number.isFinite(value)) return empty;
   const symbol = COST_SYMBOLS[currency] ?? "$";
-  if (value !== 0 && Math.abs(value) < 0.01) return `${symbol}${value.toFixed(4)}`;
-  return `${symbol}${value.toFixed(2)}`;
+  const converted = currency === "EUR" ? value * FX_USD_EUR : currency === "CNY" ? value * FX_USD_CNY : value;
+  if (converted !== 0 && Math.abs(converted) < 0.01) return `${symbol}${converted.toFixed(4)}`;
+  return `${symbol}${converted.toFixed(2)}`;
 }
 
 /** Cost in EUR (kept for existing call sites). */

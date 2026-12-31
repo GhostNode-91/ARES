@@ -78,7 +78,7 @@ func (s *Server) exportData(w http.ResponseWriter, r *http.Request) {
 		content  []byte
 	)
 	switch req.Kind {
-	case "findings-md", "findings-csv", "findings-json", "findings-zip":
+	case "findings-md", "findings-html", "findings-csv", "findings-json", "findings-zip":
 		fs, err := s.m.pg.ListFindingsForExport(db.FindingFilter{}, nil)
 		if err != nil {
 			writeErr(w, 500, err.Error())
@@ -88,6 +88,9 @@ func (s *Server) exportData(w http.ResponseWriter, r *http.Request) {
 		case "findings-md":
 			filename = "findings-" + stamp + ".md"
 			content = []byte(report.FindingsMarkdown(fs, now))
+		case "findings-html":
+			filename = "findings-" + stamp + ".html"
+			content = report.FindingsHTML(fs, now)
 		case "findings-csv":
 			filename = "findings-" + stamp + ".csv"
 			content = report.FindingsCSV(fs)

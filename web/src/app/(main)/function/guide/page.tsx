@@ -25,6 +25,34 @@ export default function GuidePage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="border-primary/30 bg-primary/5 lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="text-base">{t("ARES — The Smirk")}</CardTitle>
+            <CardDescription>{t("The character behind the platform: calm, arrogant, and always one sentence ahead.")}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center gap-5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/ares-v2/ARES-illustration.png"
+              alt="ARES"
+              className="max-h-72 w-auto rounded-md border object-contain"
+            />
+            <div className="min-w-64 flex-1 space-y-2 text-sm">
+              <p className="font-medium italic">
+                {t('"When they say their infrastructure is completely secure." 😏')}
+              </p>
+              <p className="text-muted-foreground">
+                {t(
+                  "ARES is the god of war with a quiet smile: you give him one sentence, he finds the way in, keeps every receipt, and comes back with RCE, admin panel access or the database.",
+                )}
+              </p>
+              <p className="text-muted-foreground text-xs">
+                {t("Your pentest starts with one sentence.")}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
         <Card className="border-amber-400/50 bg-amber-400/5 lg:col-span-2">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

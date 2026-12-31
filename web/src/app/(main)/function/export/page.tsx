@@ -19,6 +19,11 @@ const EXPORTS: { kind: string; label: string; description: string }[] = [
     description: "One combined Markdown report with every vulnerability and its evidence.",
   },
   {
+    kind: "findings-html",
+    label: "Findings report (HTML → PDF)",
+    description: "Styled self-contained report; open it in a browser and print to PDF.",
+  },
+  {
     kind: "findings-zip",
     label: "Findings + evidence (ZIP)",
     description: "One Markdown report per vulnerability plus the captured request/response evidence.",

@@ -882,7 +882,7 @@ function ProfileSheet({
           </div>
           <p className="-mt-2 text-muted-foreground text-xs">
             {t(
-              "Optional. Price per 1M tokens in the selected cost currency (USD recommended — LLM providers bill in USD), used to compute the cost of this profile's token usage. 0 = not priced.",
+              "Optional. USD per 1M tokens (LLM providers bill in USD), used to compute the cost of this profile's token usage. The selected display currency converts from USD with the FX rates. 0 = not priced.",
             )}
           </p>
 
@@ -1048,6 +1048,8 @@ export default function LLMPage() {
   const [tab, setTab] = useQueryState("tab", "profiles", ["profiles", "retry"]);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [costCurrency, setCostCurrency] = React.useState<"USD" | "EUR" | "CNY">("USD");
+  const [fxEur, setFxEur] = React.useState("0.92");
+  const [fxCny, setFxCny] = React.useState("7.2");
   const [pool, setPool] = React.useState<LLMPoolStatus | null>(null);
   const [poolOpen, setPoolOpen] = React.useState(false);
   // The drawer's open flag and its content are stored separately: editing stays put on close, otherwise during the closing animation the title would flash
@@ -1084,9 +1086,28 @@ export default function LLMPage() {
         if (s.cost_currency === "USD" || s.cost_currency === "EUR" || s.cost_currency === "CNY") {
           setCostCurrency(s.cost_currency);
         }
+        if (s.fx_usd_eur) setFxEur(String(s.fx_usd_eur));
+        if (s.fx_usd_cny) setFxCny(String(s.fx_usd_cny));
       })
       .catch(() => undefined);
   }, [load]);
+
+  async function saveFx() {
+    const eur = Number(fxEur);
+    const cny = Number(fxCny);
+    if (!Number.isFinite(eur) || eur <= 0 || !Number.isFinite(cny) || cny <= 0) {
+      toast.error(t("FX rates must be positive numbers"));
+      return;
+    }
+    try {
+      const s = await api.setSettings({ fx_usd_eur: eur, fx_usd_cny: cny });
+      if (s.fx_usd_eur) setFxEur(String(s.fx_usd_eur));
+      if (s.fx_usd_cny) setFxCny(String(s.fx_usd_cny));
+      toast.success(t("FX rates saved — reload to refresh displayed costs"));
+    } catch (e) {
+      toast.error(t("Save failed: {error}", { error: (e as Error).message }));
+    }
+  }
 
   async function changeCurrency(next: string) {
     const cur = next as "USD" | "EUR" | "CNY";
@@ -1145,7 +1166,7 @@ export default function LLMPage() {
         </div>
         <div className="flex items-center gap-2">
           <Select value={costCurrency} onValueChange={(v) => void changeCurrency(v)}>
-            <SelectTrigger className="w-24" size="sm" title={t("Currency for cost display and profile prices")}>
+            <SelectTrigger className="w-24" size="sm" title={t("Currency for cost display (USD base, converted with FX rates)")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -1154,6 +1175,27 @@ export default function LLMPage() {
               <SelectItem value="CNY">CNY ¥</SelectItem>
             </SelectContent>
           </Select>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button size="sm" variant="outline" title={t("FX rates")}>
+                FX
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-56 space-y-2">
+              <div className="font-medium text-xs">{t("FX rates (1 USD =)")}</div>
+              <div className="space-y-1">
+                <Label htmlFor="fx-eur" className="text-xs">EUR</Label>
+                <Input id="fx-eur" value={fxEur} onChange={(e) => setFxEur(e.target.value)} inputMode="decimal" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="fx-cny" className="text-xs">CNY</Label>
+                <Input id="fx-cny" value={fxCny} onChange={(e) => setFxCny(e.target.value)} inputMode="decimal" />
+              </div>
+              <Button size="sm" className="w-full" onClick={() => void saveFx()}>
+                {t("Save FX")}
+              </Button>
+            </PopoverContent>
+          </Popover>
           <Button size="sm" variant="outline" onClick={() => setPoolOpen(true)}>
             <ZapIcon /> {t("Pool settings")}
             {poolOn && (

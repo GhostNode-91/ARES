@@ -1212,6 +1212,9 @@ export interface Settings {
   export_dir?: string;
   // Currency for cost display and profile price entry: USD | EUR | CNY.
   cost_currency?: "USD" | "EUR" | "CNY";
+  // FX rates from the USD base (1 USD = X EUR / X CNY).
+  fx_usd_eur?: number;
+  fx_usd_cny?: number;
 }
 
 export type NoiseProfileName = "off" | "quiet" | "balanced" | "aggressive";

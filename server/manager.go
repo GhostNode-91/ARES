@@ -352,6 +352,9 @@ const (
 	settingExportDir = "export_dir"
 	// Currency used for cost display on tasks and profiles: USD | EUR | CNY.
 	settingCostCurrency = "cost_currency"
+	// FX rates from the USD base: 1 USD = X EUR / X CNY.
+	settingFXUSDEUR = "fx_usd_eur"
+	settingFXUSDCNY = "fx_usd_cny"
 	// settingTriageProfile names an llm_profiles row that serves the decision-model
 	// (/v1/systemone) contract: the triage client for closed-list judgements such as
 	// the duplicate check in report_finding. Empty or 0 = triage off (main model
