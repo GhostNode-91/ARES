@@ -37,7 +37,8 @@ type Planner struct {
 	windowFn          func() int                             // optional dynamic task-chain minimum
 	maxTurns          int                                    // max agent turns per run (0 = unlimited)
 	killWork          func(intentID int64) error             // engine callback to terminate a running work (nil = off)
-	steerWork         func(intentID int64, msg string) error // engine callback to steer a running work mid-run (nil = off)
+	steerWork         func(intentID int64, msg string) error // engine callback to steer a running work mid-run
+	workerSlotsFn     func() int                             // compact: configured worker pool size (nil = unknown) (nil = off)
 	proxyAddr         string                                 // recording proxy for WebFetch (empty = direct)
 	proxyCACert       string                                 // recording proxy's CA cert path (HTTPS verify)
 	webSearch         WebSearchOpts                          // web_search tool backend selection (off by default)
@@ -145,6 +146,25 @@ func (p *Planner) SetKillWork(fn func(intentID int64) error) { p.killWork = fn }
 // SetSteerWork wires the engine's per-work steering callback so the planner's
 // steer_work tool can inject a mid-run course-correction into a running worker.
 func (p *Planner) SetSteerWork(fn func(intentID int64, msg string) error) { p.steerWork = fn }
+
+// SetWorkerSlots supplies the configured worker pool size so each planning
+// round can say how many slots are idle and push for a parallel batch.
+func (p *Planner) SetWorkerSlots(fn func() int) { p.workerSlotsFn = fn }
+
+// plannerParallelismBlock tells the planner how many intents are running/queued
+// versus the worker pool. When slots sit idle it pushes a single add_intent
+// batch of mutually independent directions instead of one intent per round.
+func plannerParallelismBlock(running, open, slots int) string {
+	if slots <= 0 {
+		return ""
+	}
+	busy := running + open
+	if busy >= slots {
+		return ""
+	}
+	idle := slots - busy
+	return fmt.Sprintf("\n\n[Parallel dispatch — %d/%d worker slots busy, %d idle] Do not leave workers idle: if the goal is unmet and independent directions exist (different hosts, ports, paths, read-only tracks, or separate vulnerability hypotheses), dispatch 2–6 of them in ONE add_intent batch this round instead of one intent at a time. Keep truly serial exploit steps step-by-step; read-only work can run in parallel on the same host.", busy, slots, idle)
+}
 
 // renderPlannerTodos formats the persistent planning todo for injection into the
 // wake-up prompt (empty when there are no todos yet — first wake-up). Todo text
@@ -527,7 +547,7 @@ Task goal: {{.Goal}}
 
    **Serial exploit chains: dispatch step by step, don't split into parallel.** Strongly dependent serial chains (①→②→③, each later step depending on the previous step's actual output): don't dispatch all at once in parallel (the downstream can't get prerequisites that don't exist yet and would only repeat/spin); record the whole chain as todos with TodoWrite (one item per step), dispatch only the step "whose prerequisites are met" this round (usually the first), and after it yields facts, dispatch the next step at the next wake (the prompt will carry the todo list), marking satisfied steps completed. Don't split "the same thing" into two ("confirm the trigger point" and "trigger the trigger point" are the same step); only [parallel, mutually independent] dimensions (e.g. enumerating several unrelated endpoints) use multiple parallel intents.
 
-5. **Submit**: use [one] add_intent batch call for the filtered new directions (the intents array, at most 4 highest-value ones; don't call it once per item):
+5. **Submit**: use [one] add_intent batch call for the filtered new directions (the intents array, up to 6 highest-value independent ones; don't call it once per item). **Fill the worker pool**: when running+queued intents are fewer than the available workers (see the Parallel dispatch line), dispatch multiple mutually independent directions in this same batch — different hosts, ports, paths, read-only tracks, or separate hypotheses — instead of one intent per round. Read-only probes on the same host run in parallel; only mutating steps on a leased host are serialized:
    - **summary**: one natural-language sentence describing the direction (full target address + what to do + why), no fixed categories; dedup relies mainly on comparing it against existing intents.
    - **asset_ids**: the target asset ids this direction tests/attacks (pass whenever possible; 0/1/many, from list_assets) — whenever the direction revolves around concrete assets (site/interface/parameter/host) be sure to pass them; used for coverage dedup and linking into the asset lineage; pass all for multi-asset directions; leave empty only for pure global recon with no concrete target assets.
    - **parent_ids**: which upstream nodes this direction is synthesized from (optional, 0/1/many) — when multiple facts combine into one intent pass them all; when derived from an upstream intent/finding pass its id; leave empty for a top-level brand-new direction.
@@ -640,6 +660,13 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// One envelope (one fresh nonce) per user message (#124, F3).
 	env := newDataEnvelope()
 	situational := plannerSituational(triggers, storeTriggerLookup(ts), tsx.graphOverviewDataFor(ctx, true), env)
+	// Parallelism hint: if fewer intents are running/queued than worker slots,
+	// push the planner to fill the pool with a batch of independent directions.
+	if p.workerSlotsFn != nil {
+		running, _ := ts.CountRunningIntents()
+		open, _ := ts.CountOpenIntents()
+		situational += plannerParallelismBlock(running, open, p.workerSlotsFn())
+	}
 	// Task-level deadline / endgame mode (injected via ctx, see taskclock.go). On the
 	// endgame round, the task-timeout planner wrap-up prompt is spliced into this
 	// round's user input (along with situational) as [this round's operating
