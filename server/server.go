@@ -405,7 +405,7 @@ func (s *Server) restoreTaskRuntimes() {
 			// Backend downtime is not running time: record the gap between the
 			// last activity and this restart so the displayed duration excludes it,
 			// and start a fresh ROI window (task 66 was stopped by ROI after a 7h39 outage).
-			if s.m.pg != nil {
+			if s.m.pg != nil && !lifecycle.Paused {
 				if last, err := s.m.pg.LastActivityUnix(t.ExpID); err == nil && last > 0 {
 					if gap := time.Now().Unix() - last; gap > 60 {
 						if total, err := s.m.pg.AddTaskDowntime(t.ID, gap); err == nil {

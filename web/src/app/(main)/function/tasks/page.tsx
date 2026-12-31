@@ -185,7 +185,8 @@ function taskDuration(task: Task, nowSec: number): number {
       : task.completed_unix && task.completed_unix > 0
         ? task.completed_unix
         : (task.last_activity_unix ?? 0);
-  return Math.max(0, end - start - (task.downtime_seconds ?? 0));
+  const span = Math.max(0, end - start);
+  return task.status === "running" ? Math.max(0, end - start - (task.downtime_seconds ?? 0)) : span;
 }
 
 // deleteDetails takes only the countable part of the result so callers can pass an
