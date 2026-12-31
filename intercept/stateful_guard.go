@@ -38,8 +38,8 @@ const (
 	// intent's wall-clock budget keeps running). The holder normally keeps the host
 	// for its whole run, so a longer wait would almost never succeed. The worker
 	// gets "busy" fast and moves to read-only work, as its prompt already says.
-	DefaultLeaseWait = 20 * time.Second
-	MaxLeaseWait     = 60 * time.Second
+	DefaultLeaseWait = 5 * time.Second
+	MaxLeaseWait     = 15 * time.Second
 )
 
 // StatefulGuardEnabled reports whether the stateful target guard is enabled

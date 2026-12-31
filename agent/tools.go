@@ -590,7 +590,7 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 		hotAtRender = cg.hotSet()
 	}
 	hidden := func(id int64) bool { _, c := covered[id]; return c && !hotAtRender[id] }
-	const openIntentsCap = 30
+	const openIntentsCap = 20
 	fr, _ := t.ts.Frontier(openIntentsCap) // priority DESC, id ASC — the top N by priority; the real total is in frontier_open
 	out["open_intents"] = compactIntents(fr, parentsOf, yieldsOf)
 	all, _ := t.ts.ListByKind(db.KindIntent, 300)
@@ -660,7 +660,7 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	// node, and from_intent is the intent that produced this finding.
 	// evidence/assets/vulnclass/severity/state etc. remain available via
 	// list_findings / node_detail(id).
-	const findingListCap = 10
+	const findingListCap = 8
 	findingList := make([]map[string]any, 0, findingListCap)
 	for _, n := range vulnNodes {
 		if len(findingList) >= findingListCap {
@@ -683,7 +683,7 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	// cold_digests and aren't repeated here. Each entry {id, summary, origin?, source?,
 	// from_intent?, confidence?}; details like evidence via node_detail(id). Older ones
 	// via list_facts.
-	const recentFactsCap = 20
+	const recentFactsCap = 12
 	recentFacts := make([]map[string]any, 0, recentFactsCap)
 	for _, n := range factNodes {
 		if len(recentFacts) >= recentFactsCap {
@@ -717,7 +717,7 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	// recent_done_intents: the latest window (≤N) of non-folded finished intents
 	// (recentDone is already id-DESC). For older ones see the done_intents_total count
 	// + node_detail(id).
-	const recentDoneCap = 12
+	const recentDoneCap = 8
 	if len(recentDone) > recentDoneCap {
 		recentDone = recentDone[:recentDoneCap]
 	}
@@ -725,7 +725,7 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	// cold-digest §6.1: the folded cold region's digest bodies, newest-member first,
 	// capped at N; truncated older digests are given as bare ids (still expandable via
 	// expand_digest) so the cold region's only exit doesn't grow without bound.
-	const coldDigestsCap = 15
+	const coldDigestsCap = 10
 	if cds, more := coldDigestsRecent(t.ts, coldDigestsCap); len(cds) > 0 {
 		out["cold_digests"] = cds // [{id, body, member_count}] — read body directly (§6.1)
 		if len(more) > 0 {
@@ -2941,10 +2941,10 @@ func (t *ToolSet) leaseStatus() actool.CoreTool {
 // instead of burning turns or sleeping in Bash.
 func (t *ToolSet) waitForLease() actool.CoreTool {
 	return readTool("wait_for_lease",
-		"Wait server-side (without Bash sleep) for a host's per-task mutation lease to become free, be released, or become stale per ARTEX_STATEFUL_LEASE_TTL_S. The lease is held for the whole run of the intent that mutates the host, so a wait usually ends in busy: keep it short. Default max_wait_s=20, cap 60. On busy, do read-only work on the host or report blocked instead of waiting again.",
+		"Wait server-side (without Bash sleep) for a host's per-task mutation lease to become free, be released, or become stale per ARTEX_STATEFUL_LEASE_TTL_S. The lease is held for the whole run of the intent that mutates the host, so a long wait almost never succeeds: keep it short (default 5s, cap 15s). On busy, do read-only work on the host or report blocked instead of waiting again.",
 		obj(map[string]any{
 			"host":       str("target hostname whose mutation lease to wait for"),
-			"max_wait_s": intp("maximum seconds to wait (default 120, max 300)"),
+			"max_wait_s": intp("maximum seconds to wait (default 5, max 15)"),
 		}, "host"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
