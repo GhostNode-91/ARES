@@ -318,6 +318,18 @@ export const api = {
   taskCategories: () => get<{ categories: TaskCategory[] }>("/task-categories").then((r) => arr(r.categories)),
   updateTask: (id: string, input: { name?: string; pinned?: boolean }) => patch<Task>(`/tasks/${id}`, input),
   setTaskBudget: (id: string, budgetEur: number) => patch<Task>(`/tasks/${id}`, { budget_eur: budgetEur }),
+  taskTimeBreakdown: (id: string) =>
+    get<{
+      wall_seconds: number;
+      llm_seconds: number;
+      bash_seconds: number;
+      wait_lease_seconds: number;
+      webfetch_seconds: number;
+      other_tool_seconds: number;
+      bash_calls: number;
+      wait_lease_calls: number;
+      llm_calls: number;
+    }>(`/tasks/${id}/time-breakdown`),
   setTaskTargetGate: (id: string, targetGate: boolean) => patch<Task>(`/tasks/${id}`, { target_gate: targetGate }),
   renameTask: (id: string, name: string) => patch<Task>(`/tasks/${id}`, { name }),
   pinTask: (id: string, pinned: boolean) => patch<Task>(`/tasks/${id}`, { pinned }),

@@ -15,6 +15,26 @@ const (
 	maxTaskMetadataRequestSize = 16 << 10
 )
 
+// taskTimeBreakdown returns where a task's wall-clock time went (LLM latency,
+// Bash, lease waits, WebFetch, other tools) for the Overview card.
+func (s *Server) taskTimeBreakdown(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("id")
+	if _, ok := s.m.Task(taskID); !ok {
+		writeErr(w, http.StatusNotFound, "task not found")
+		return
+	}
+	if s.m.pg == nil {
+		writeJSON(w, 200, db.TaskTimeBreakdown{})
+		return
+	}
+	out, err := s.m.pg.TaskTimeBreakdown(taskID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
 // updateTaskMetadata changes list-only task metadata. It intentionally does not
 // touch lifecycle state, scheduling, or the task's immutable description/goal.
 func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {

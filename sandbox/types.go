@@ -36,7 +36,11 @@ const (
 	DefaultProxyPort = 3128
 	DefaultSocksPort = 1080
 
-	DefaultTimeoutMS = 600000
+	// DefaultTimeoutMS is the default per-exec timeout when the caller omits
+	// timeout_ms. It was 10 minutes; most agent Bash calls finish in seconds and a
+	// forgotten long command stalled the worker for 10 minutes. The model can still
+	// request up to MaxTimeoutMS explicitly.
+	DefaultTimeoutMS = 120000
 	MaxTimeoutMS     = 3600000
 	MaxOutputBytes   = 1 << 20 // 1 MiB per stream
 	MaxEnvValueBytes = 8192

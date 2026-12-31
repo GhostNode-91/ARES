@@ -31,7 +31,7 @@ import { Switch } from "@/components/ui/switch";
 import { useCostCurrency } from "@/hooks/use-cost-currency";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
-import { formatCost, formatTokens } from "@/lib/format";
+import { formatCost, formatDurationSeconds, formatTokens } from "@/lib/format";
 import { setVisibleInterval } from "@/lib/polling";
 import { taskAssetTypeLabel } from "@/lib/task-assets";
 import type {
@@ -122,6 +122,17 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   // Per-task cost budget (EUR) editor state.
   const [budgetInput, setBudgetInput] = React.useState("");
   const [savingBudget, setSavingBudget] = React.useState(false);
+  const [timeBreak, setTimeBreak] = React.useState<{
+    wall_seconds: number;
+    llm_seconds: number;
+    bash_seconds: number;
+    wait_lease_seconds: number;
+    webfetch_seconds: number;
+    other_tool_seconds: number;
+    bash_calls: number;
+    wait_lease_calls: number;
+    llm_calls: number;
+  } | null>(null);
   React.useEffect(() => {
     setBudgetInput(task?.budget_eur && task.budget_eur > 0 ? String(task.budget_eur) : "");
   }, [task?.budget_eur]);
@@ -421,6 +432,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           api.findings(taskId),
         ]);
         if (cancelled) return;
+        api
+          .taskTimeBreakdown(taskId)
+          .then((tb) => {
+            if (!cancelled) setTimeBreak(tb);
+          })
+          .catch(() => undefined);
         const activeTask = statsResp.active_task;
         dispatch({
           type: "overviewLoaded",
@@ -1082,6 +1099,39 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           )}
         </CardContent>
       </Card>
+      {/* Time breakdown: LLM latency vs Bash vs lease waits */}
+      {timeBreak && timeBreak.wall_seconds > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ClockIcon className="size-4 text-muted-foreground" /> {t("Time breakdown")}
+            </CardTitle>
+            <CardDescription>
+              {t("Where the wall-clock time went (cumulative across parallel agents). Total wall: {wall}", {
+                wall: formatDurationSeconds(timeBreak.wall_seconds),
+              })}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-1.5 text-sm">
+            {[
+              { label: t("LLM calls ({count})", { count: timeBreak.llm_calls }), s: timeBreak.llm_seconds },
+              { label: t("Bash commands ({count})", { count: timeBreak.bash_calls }), s: timeBreak.bash_seconds },
+              {
+                label: t("Lease / sleep waits ({count})", { count: timeBreak.wait_lease_calls }),
+                s: timeBreak.wait_lease_seconds,
+              },
+              { label: "WebFetch", s: timeBreak.webfetch_seconds },
+              { label: t("Other tools"), s: timeBreak.other_tool_seconds },
+            ].map((row) => (
+              <div key={row.label} className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">{row.label}</span>
+                <span className="font-medium tabular-nums">{formatDurationSeconds(row.s)}</span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Heartbeat */}
       <Card>
         <CardHeader>
