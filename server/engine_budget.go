@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"log"
+	"time"
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
@@ -12,19 +13,63 @@ import (
 // Hierarchical run budgets (agent/budget.go), off unless an ARTEX_*_BUDGET_* env
 // var is set. Every helper here is a no-op when budgetFor returns nil.
 
-// budgetFor returns the task's budget ledger, created on first use from the env;
-// nil when no budget is configured (passthrough).
+// budgetFor returns the task's budget ledger, created on first use from the env
+// (or unlimited when only a per-task cost budget is configured); nil when no
+// budget is configured (passthrough).
 func (e *Engine) budgetFor(taskID string) *agent.BudgetLedger {
 	if v, ok := e.budgets.Load(taskID); ok {
-		return v.(*agent.BudgetLedger)
+		if l := v.(*agent.BudgetLedger); l != nil {
+			return l
+		}
 	}
 	created := agent.NewBudgetLedger(agent.BudgetsFromEnv())
+	if created == nil && e.m != nil {
+		if t, ok := e.m.Task(taskID); ok && t.BudgetEur > 0 {
+			created = agent.NewUnlimitedBudgetLedger()
+		}
+	}
+	if created == nil {
+		return nil
+	}
 	e.seedBudget(taskID, created)
 	v, loaded := e.budgets.LoadOrStore(taskID, created)
 	if loaded {
-		return v.(*agent.BudgetLedger)
+		if l := v.(*agent.BudgetLedger); l != nil {
+			return l
+		}
+		e.budgets.Store(taskID, created)
 	}
 	return created
+}
+
+type costBudgetCache struct {
+	at      time.Time
+	reached bool
+}
+
+// costBudgetReached reports whether the task has a cost budget and its priced
+// llm_usage spend has reached it. Results are cached for a few seconds so the
+// worker claim loop does not query the ledger every second.
+func (e *Engine) costBudgetReached(taskID string) bool {
+	if e == nil || e.m == nil || e.m.pg == nil {
+		return false
+	}
+	t, ok := e.m.Task(taskID)
+	if !ok || t.BudgetEur <= 0 {
+		return false
+	}
+	now := time.Now()
+	if v, ok := e.costCache.Load(taskID); ok {
+		if c := v.(costBudgetCache); now.Sub(c.at) < 3*time.Second {
+			return c.reached
+		}
+	}
+	reached := false
+	if cost, err := e.m.pg.TaskCostEur(taskID); err == nil && cost != nil && *cost >= t.BudgetEur {
+		reached = true
+	}
+	e.costCache.Store(taskID, costBudgetCache{at: now, reached: reached})
+	return reached
 }
 
 // seedBudget rebuilds spent tokens and turns from llm_usage for every new
@@ -58,6 +103,14 @@ func (e *Engine) seedBudget(taskID string, ledger *agent.BudgetLedger) {
 // forced wrap-up (exactly once: the settle sequence with the budget words) and
 // reports that the normal round must not run. ctx is the planner loop's context.
 func (e *Engine) budgetStop(ctx context.Context, t *Task) bool {
+	if e.costBudgetReached(t.ID) {
+		l := e.budgetFor(t.ID)
+		if l != nil && l.BeginWrapup() {
+			log.Printf("[budget] task %s cost budget of %.2f EUR reached, forced wrap-up", t.ID, t.BudgetEur)
+			e.settleTask(ctx, t, db.EndReasonBudget)
+		}
+		return true
+	}
 	l := e.budgetFor(t.ID)
 	if l == nil {
 		return false
@@ -91,6 +144,9 @@ func (e *Engine) budgetRoundCtx(ctx context.Context, t *Task, wrapup bool) conte
 // budgetBlocksClaim reports whether a worker must not claim a new intent: the
 // remaining task budget is below one worker's cost estimate, or the wrap-up started.
 func (e *Engine) budgetBlocksClaim(taskID string) bool {
+	if e.costBudgetReached(taskID) {
+		return true
+	}
 	l := e.budgetFor(taskID)
 	return l != nil && !l.State().Dispatch
 }
@@ -99,6 +155,9 @@ func (e *Engine) budgetBlocksClaim(taskID string) bool {
 // must not start: the remaining task budget cannot cover a planner+worker cycle,
 // or the wrap-up has already started.
 func (e *Engine) budgetBlocksPlan(taskID string) bool {
+	if e.costBudgetReached(taskID) {
+		return true
+	}
 	l := e.budgetFor(taskID)
 	return l != nil && !l.State().Plan
 }

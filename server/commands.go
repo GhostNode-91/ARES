@@ -101,7 +101,7 @@ func (s *Server) pgTokenByModel(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pgUsageStats(w http.ResponseWriter, r *http.Request) {
 	pg := s.m.PG()
 	if pg == nil {
-		writeJSON(w, 200, map[string]any{"by_profile": []db.ProfileUsage{}, "daily": []db.ProfileDayUsage{}})
+		writeJSON(w, 200, map[string]any{"by_profile": []db.ProfileUsage{}, "daily": []db.ProfileDayUsage{}, "total_cost_eur": nil, "total_cost_unpriced_calls": 0})
 		return
 	}
 	days := atoiDefault(r.URL.Query().Get("days"), 365)
@@ -115,7 +115,22 @@ func (s *Server) pgUsageStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"by_profile": byProfile, "daily": daily})
+	totalCost, unpricedCalls, priced, err := pg.TotalCostEur()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	resp := map[string]any{
+		"by_profile":                byProfile,
+		"daily":                     daily,
+		"total_cost_unpriced_calls": unpricedCalls,
+	}
+	if priced {
+		resp["total_cost_eur"] = totalCost
+	} else {
+		resp["total_cost_eur"] = nil
+	}
+	writeJSON(w, 200, resp)
 }
 
 // pgLLMTasks returns distinct recorded tasks with counts, for the page's task

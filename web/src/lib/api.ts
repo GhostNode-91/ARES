@@ -317,6 +317,7 @@ export const api = {
     }),
   taskCategories: () => get<{ categories: TaskCategory[] }>("/task-categories").then((r) => arr(r.categories)),
   updateTask: (id: string, input: { name?: string; pinned?: boolean }) => patch<Task>(`/tasks/${id}`, input),
+  setTaskBudget: (id: string, budgetEur: number) => patch<Task>(`/tasks/${id}`, { budget_eur: budgetEur }),
   setTaskTargetGate: (id: string, targetGate: boolean) => patch<Task>(`/tasks/${id}`, { target_gate: targetGate }),
   renameTask: (id: string, name: string) => patch<Task>(`/tasks/${id}`, { name }),
   pinTask: (id: string, pinned: boolean) => patch<Task>(`/tasks/${id}`, { pinned }),
@@ -487,10 +488,13 @@ export const api = {
 
   // Test scope list of this task (including scopes inherited from source tasks).
   taskScope: (id: string) =>
-    get<{ scope: TaskScopeRow[]; agent_scope_auto_approve?: boolean }>(`/tasks/${id}/scope`),
+    get<{ scope: TaskScopeRow[]; agent_scope_auto_approve?: boolean; egress_allow_all?: boolean }>(`/tasks/${id}/scope`),
   // Per-task switch: when on, the scope the agent adds is stored operator-approved.
   setTaskAgentScopeAutoApprove: (id: string, on: boolean) =>
     patch<Task>(`/tasks/${id}`, { agent_scope_auto_approve: on }),
+  // Per-task switch: when on, the sandbox proxy accepts every public host and IP.
+  setTaskEgressAllowAll: (id: string, on: boolean) =>
+    patch<Task>(`/tasks/${id}`, { egress_allow_all: on }),
   // Manually add one test scope row (kind=company/root_domain/subdomain/ip/cidr).
   addTaskScope: (id: string, kind: string, value: string, reason?: string) =>
     post<TaskScopeRow>(`/tasks/${id}/scope`, { kind, value, reason }),
@@ -991,6 +995,16 @@ export const api = {
   trafficHookVersions: (id: number) => get<{ versions: TamperHookVersion[] }>(`/traffic/hooks/${id}/versions`),
   rollbackTrafficHook: (id: number, version: number) => post<TamperHook>(`/traffic/hooks/${id}/rollback`, { version }),
   dryRunTrafficHook: (body: TamperDryRunRequest) => post<TamperDryRunResult>(`/traffic/hooks/dry-run`, body),
+
+  // ---- server-side export to a chosen folder inside the data directory ----
+  exportData: (body: { kind: string; dir: string }) =>
+    post<{
+      filename: string;
+      path: string;
+      data_path: string;
+      host_path: string;
+      bytes: number;
+    }>(`/export`, body),
 
   // ---- app settings (runtime toggles) ----
   settings: () => get<Settings>(`/settings`),

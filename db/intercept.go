@@ -326,6 +326,19 @@ func (d *DB) ListAllInterceptsPage(page, size int, filter InterceptApprovalFilte
 	return d.listInterceptsPage("", page, size, filter)
 }
 
+// PendingApprovalSince returns the creation time of the oldest pending
+// approval request of a task. ok is false when the task has none.
+func (d *DB) PendingApprovalSince(taskID string) (time.Time, bool, error) {
+	var ts sql.NullTime
+	if err := d.QueryRow(`SELECT MIN(created_at) FROM intercept_pending WHERE task_id=$1 AND status='pending'`, taskID).Scan(&ts); err != nil {
+		return time.Time{}, false, err
+	}
+	if !ts.Valid {
+		return time.Time{}, false, nil
+	}
+	return ts.Time, true, nil
+}
+
 // ListTaskIntercepts returns all intercept_pending rows for a specific task (newest first).
 func (d *DB) ListTaskIntercepts(taskID string) ([]InterceptApprovalRow, error) {
 	rows, err := d.Query(approvalRowSelect+` WHERE ip.task_id=$1 ORDER BY ip.created_at DESC`, taskID)

@@ -72,6 +72,7 @@ type Task struct {
 	CoverageEnabled      bool                   `json:"coverage_enabled"`       // asset coverage feature switch (fixed at creation, on by default)
 	FirstRunAt           int64                  `json:"first_run_at,omitempty"`
 	DeadlineAt           int64                  `json:"deadline_at,omitempty"`
+	BudgetEur            float64                `json:"budget_eur,omitempty"` // per-task cost budget in EUR (0 = no limit)
 	Store                *pgdb.ExplorationStore `json:"-"`
 	Guard                *guard.Guard           `json:"-"`
 	TargetGuard          *guard.Guard           `json:"-"` // planner and main-agent hooks: target gate only
@@ -82,6 +83,9 @@ type Task struct {
 	// Atomic: it is switched through the API while tool calls read it.
 	targetGate  atomic.Bool
 	interceptor *intercept.Interceptor // owner of the target gate, handed to the scope
+	// autoApproveTarget stores the egress grant of a target the gate raised when
+	// the task's agent_scope_auto_approve switch is on (set by the manager).
+	autoApproveTarget func(ctx context.Context, tr intercept.TargetRequest) (bool, error)
 
 	assessmentIdentity config.AssessmentIdentity // assigned by the manager before publishing the task
 
@@ -340,6 +344,14 @@ const (
 	// Target noise profile (off|quiet|balanced|aggressive). When stored it wins over
 	// ARTEX_NOISE_PROFILE, which stays the fallback; applied at startup and on PUT.
 	settingNoiseProfile = "noise_profile"
+	// Public HTTPS URL of the tunnel that exposes ARES to a phone from anywhere
+	// (Cloudflare Tunnel / Tailscale Funnel). Used only to render the QR code on
+	// the Phone page; ARES itself stays bound to 127.0.0.1.
+	settingPublicURL = "public_url"
+	// Export destination folder, relative to the data directory (default exports).
+	settingExportDir = "export_dir"
+	// Currency used for cost display on tasks and profiles: USD | EUR | CNY.
+	settingCostCurrency = "cost_currency"
 	// settingTriageProfile names an llm_profiles row that serves the decision-model
 	// (/v1/systemone) contract: the triage client for closed-list judgements such as
 	// the duplicate check in report_finding. Empty or 0 = triage off (main model
@@ -1048,6 +1060,7 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		PlanQuietMode:   pt.PlanQuietMode,
 		CoverageEnabled: pt.CoverageEnabled,
 		FirstRunAt:      unixOrZero(pt.FirstRunAt), DeadlineAt: unixOrZero(pt.DeadlineAt),
+		BudgetEur: pt.BudgetEur,
 		Store: store, Guard: guard.NewWithInterceptor(ic), TargetGuard: guard.NewTargetOnly(ic), notify: make(chan struct{}, 1),
 		interceptor: ic,
 	}
@@ -1058,6 +1071,17 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 func (m *Manager) taskFromPG(pt *pgdb.Task) *Task {
 	t := taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
 	t.assessmentIdentity = m.taskUserAgents[t.ID]
+	t.autoApproveTarget = func(_ context.Context, tr intercept.TargetRequest) (bool, error) {
+		as := m.Assets()
+		if as == nil {
+			return false, nil
+		}
+		id, err := strconv.ParseInt(t.ID, 10, 64)
+		if err != nil || id <= 0 {
+			return false, nil
+		}
+		return as.AutoApproveTarget(id, tr.Kind, tr.Host, tr.Port)
+	}
 	return t
 }
 
@@ -1068,6 +1092,7 @@ func (m *Manager) taskFromPG(pt *pgdb.Task) *Task {
 func (t *Task) targetScope(wait time.Duration) intercept.TargetScope {
 	return intercept.TargetScope{
 		TaskID: t.ID, Enabled: t.targetGate.Load, WaitBound: wait, Interceptor: t.interceptor,
+		AutoApprove:        t.autoApproveTarget,
 		AssessmentIdentity: t.assessmentIdentity,
 	}
 }
@@ -1125,6 +1150,7 @@ func (m *Manager) UpdateTaskMetadata(taskID string, patch pgdb.TaskPatch) (*Task
 	// Live switch (#86): runRound reads the flag per round, so the next
 	// planning round (edge or heartbeat) already respects the new value.
 	task.PlanQuietMode = updated.PlanQuietMode
+	task.BudgetEur = updated.BudgetEur
 	wasTargetGateEnabled := task.targetGate.Load()
 	task.targetGate.Store(updated.TargetGate)
 	if wasTargetGateEnabled && !updated.TargetGate {

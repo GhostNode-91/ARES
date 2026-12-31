@@ -46,6 +46,12 @@ func (s *Server) startTaskEngine(t *Task) {
 	if ctx.Err() != nil || s.engine.IsDeleting(t.ID) {
 		return
 	}
+	// Pre-flight check before any LLM call: probe each in-scope target and drop
+	// the unreachable ones, so no token is spent on dead hosts.
+	s.preflightTask(ctx, t)
+	if ctx.Err() != nil || s.engine.IsDeleting(t.ID) {
+		return
+	}
 	s.engine.emitActivity(t, db.Activity{Worker: "planner", Kind: "round",
 		Summary: "round 0 goal decomposition"})
 	goals, err := s.createGoals(ctx, t, func(r db.Activity) {

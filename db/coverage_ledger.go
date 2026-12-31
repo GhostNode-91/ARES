@@ -43,6 +43,11 @@ const EndReasonBudget = "budget"
 // as the budget wrap-up; the timeout state is reused.
 const EndReasonROI = "roi"
 
+// EndReasonApprovalWait is the tasks.end_reason of a run stopped because it
+// stayed blocked on a pending operator approval (server/engine_approval_stall.go).
+// Same settle sequence and timeout state as the ROI stop.
+const EndReasonApprovalWait = "approval_wait"
+
 // Ledger field limits (characters, after normalisation). Over a limit the write
 // is refused, never truncated.
 const (

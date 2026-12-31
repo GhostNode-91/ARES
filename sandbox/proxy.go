@@ -35,6 +35,17 @@ func NewEgressProxy(policy *EgressPolicy) *EgressProxy {
 	return ep
 }
 
+// egressHTTPStatus maps a DialPinned failure to the proxy reply: policy denials
+// stay 403, while a target the scope allowed but that does not answer at the TCP
+// level is 502 so the caller (and the agent reading the output) can tell the two
+// apart.
+func egressHTTPStatus(err error) int {
+	if errors.Is(err, ErrUpstreamUnreachable) {
+		return http.StatusBadGateway
+	}
+	return http.StatusForbidden
+}
+
 // ServeHTTP handles both HTTP CONNECT tunnels and plain HTTP proxy requests.
 func (p *EgressProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodConnect {
@@ -66,7 +77,7 @@ func (p *EgressProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	up, addr, err := p.Policy.DialPinned(r.Context(), host, port, "https-connect")
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		http.Error(w, err.Error(), egressHTTPStatus(err))
 		return
 	}
 	defer up.Close()
@@ -103,7 +114,7 @@ func (p *EgressProxy) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	up, addr, err := p.Policy.DialPinned(r.Context(), host, port, "http")
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		http.Error(w, err.Error(), egressHTTPStatus(err))
 		return
 	}
 	defer up.Close()

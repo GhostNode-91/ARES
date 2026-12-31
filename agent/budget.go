@@ -122,6 +122,13 @@ func NewBudgetLedger(task, intent Budget) *BudgetLedger {
 	return &BudgetLedger{task: task, intent: intent}
 }
 
+// NewUnlimitedBudgetLedger returns a ledger with no token/turn cap. It is used
+// when only a cost budget is configured so budgetStop can still run the wrap-up
+// sequence exactly once.
+func NewUnlimitedBudgetLedger() *BudgetLedger {
+	return &BudgetLedger{task: NewBudget(0, 0), intent: NewBudget(0, 0)}
+}
+
 // RestoreSpend adds usage that was already recorded before this ledger existed.
 // It only adds to the task total. Per-worker averages stay at the defaults
 // until a worker finishes against this ledger, because llm_usage rows do not

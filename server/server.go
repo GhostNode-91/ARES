@@ -921,6 +921,7 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "GET /api/exploration/findings/asset-tree", perm.Authenticated, s.findingAssetTree)
 	s.handle(mux, "GET /api/exploration/findings/stats", perm.Authenticated, s.findingStats)
 	s.handle(mux, "GET /api/exploration/findings/export", perm.Authenticated, s.findingsExport)
+	s.handle(mux, "POST /api/export", perm.Authenticated, s.exportData)
 	s.registerFindingTraffic(mux)
 	s.handle(mux, "GET /api/exploration/findings/{id}", perm.Authenticated, s.getFinding)
 	s.handle(mux, "GET /api/exploration/findings/{id}/lineage", perm.Authenticated, s.findingLineage)
@@ -1319,6 +1320,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 // DTO zeroed, which is why callers log the query error instead of assuming it.
 func (s *Server) applyTaskMetrics(dto *TaskDTO, t *Task, metric db.TaskListMetrics) {
 	dto.Tokens = tokenTotalDTO(metric.Tokens)
+	dto.CostEur = metric.CostEur
 	// prefer the live in-memory heartbeat (fresher) and fall back to the
 	// persisted max activity time (survives restarts) for run-duration display.
 	dto.LastActivity = metric.LastActivity
@@ -2352,7 +2354,8 @@ func (s *Server) taskScopeList(w http.ResponseWriter, r *http.Request) {
 	// The switch that turns the agent's own scope additions into approved scope
 	// travels with the rows it governs, so the card shows the live value.
 	autoApprove, _ := as.AgentScopeAutoApprove(taskID)
-	writeJSON(w, 200, map[string]any{"scope": rows, "agent_scope_auto_approve": autoApprove})
+	allowAll, _ := s.m.PG().TaskEgressAllowAll(taskID)
+	writeJSON(w, 200, map[string]any{"scope": rows, "agent_scope_auto_approve": autoApprove, "egress_allow_all": allowAll})
 }
 
 func (s *Server) taskScopeAdd(w http.ResponseWriter, r *http.Request) {
@@ -4046,6 +4049,27 @@ func (s *Server) getTrafficBlob(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// publicURLSetting returns the stored public HTTPS URL of the remote-access
+// tunnel, empty when unset.
+func (s *Server) publicURLSetting() string {
+	v, _, _ := s.m.pg.GetSetting(settingPublicURL)
+	return strings.TrimSpace(v)
+}
+
+// costCurrencySetting returns the display/price currency (USD default).
+func (s *Server) costCurrencySetting() string {
+	v, ok, _ := s.m.pg.GetSetting(settingCostCurrency)
+	if !ok {
+		return "USD"
+	}
+	switch strings.ToUpper(strings.TrimSpace(v)) {
+	case "USD", "EUR", "CNY":
+		return strings.ToUpper(strings.TrimSpace(v))
+	default:
+		return "USD"
+	}
+}
+
 // getSettings returns the runtime app settings the UI toggles. The Brave API key
 // is returned as a boolean presence flag (brave_key_set), never the value itself,
 // so the UI can show "configured" without echoing the secret back.
@@ -4100,6 +4124,14 @@ func (s *Server) settingsPayload() map[string]any {
 		"notify_assets_max_shown":  limits.AssetsShown,
 		// Effective target noise profile (off by default): the stored setting, else ARTEX_NOISE_PROFILE.
 		"noise_profile": egress.CurrentProfile().Name,
+		// Global sandbox egress mode: allow_all | scope_only | deny_all.
+		"sandbox_egress_mode": s.m.pg.EgressMode(),
+		// Public HTTPS URL of the remote-access tunnel (shown as QR on the Phone page).
+		"public_url": s.publicURLSetting(),
+		// Relative export folder inside the data directory.
+		"export_dir": s.exportDirSetting(),
+		// Currency for cost display and profile price entry: USD | EUR | CNY.
+		"cost_currency": s.costCurrencySetting(),
 	}
 }
 
@@ -4187,10 +4219,56 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		NotifyAssetsMaxShown  *int `json:"notify_assets_max_shown"`
 		// Target noise profile: off|quiet|balanced|aggressive; null = unchanged. Applies to the next request, no agent rebuild.
 		NoiseProfile *string `json:"noise_profile"`
+		// Global sandbox egress mode: allow_all | scope_only | deny_all.
+		SandboxEgressMode *string `json:"sandbox_egress_mode"`
+		// Public HTTPS URL of the remote-access tunnel (empty = clear).
+		PublicURL *string `json:"public_url"`
+		// Relative export folder inside the data directory (default exports).
+		ExportDir *string `json:"export_dir"`
+		// Currency for cost display and profile price entry: USD | EUR | CNY.
+		CostCurrency *string `json:"cost_currency"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
+	}
+	var sandboxEgressMode string
+	if req.SandboxEgressMode != nil {
+		sandboxEgressMode = db.NormalizeEgressMode(*req.SandboxEgressMode)
+		if sandboxEgressMode == "" {
+			writeErr(w, 400, "sandbox_egress_mode must be allow_all, scope_only or deny_all")
+			return
+		}
+	}
+	var publicURL string
+	if req.PublicURL != nil {
+		publicURL = strings.TrimSpace(*req.PublicURL)
+		if publicURL != "" {
+			u, err := url.Parse(publicURL)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+				writeErr(w, 400, "public_url must be an http:// or https:// URL")
+				return
+			}
+		}
+	}
+	var exportDir string
+	if req.ExportDir != nil {
+		dir, err := normalizeExportDir(*req.ExportDir)
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		exportDir = dir
+	}
+	var costCurrency string
+	if req.CostCurrency != nil {
+		switch strings.ToUpper(strings.TrimSpace(*req.CostCurrency)) {
+		case "USD", "EUR", "CNY":
+			costCurrency = strings.ToUpper(strings.TrimSpace(*req.CostCurrency))
+		default:
+			writeErr(w, 400, "cost_currency must be USD, EUR or CNY")
+			return
+		}
 	}
 	// Validated before any other field is written, so a bad value changes nothing.
 	var noise egress.Profile
@@ -4264,6 +4342,30 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	// Push global settings: the delivery engine re-reads them every round, so they take effect immediately without a restart.
 	if req.NotifyEnabled != nil {
 		if err := s.m.pg.SetBool(settingNotifyEnabled, *req.NotifyEnabled); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.SandboxEgressMode != nil {
+		if err := s.m.pg.SetEgressMode(sandboxEgressMode); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.PublicURL != nil {
+		if err := s.m.pg.SetSetting(settingPublicURL, publicURL); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.ExportDir != nil {
+		if err := s.m.pg.SetSetting(settingExportDir, exportDir); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.CostCurrency != nil {
+		if err := s.m.pg.SetSetting(settingCostCurrency, costCurrency); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

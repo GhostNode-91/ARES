@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import {
+  ExternalLinkIcon,
   Loader2Icon,
   PlugZapIcon,
   PlusIcon,
@@ -880,7 +881,9 @@ function ProfileSheet({
             ))}
           </div>
           <p className="-mt-2 text-muted-foreground text-xs">
-            {t("Optional. EUR per 1M tokens, used to compute the cost of this profile's token usage. 0 = not priced.")}
+            {t(
+              "Optional. Price per 1M tokens in the selected cost currency (USD recommended — LLM providers bill in USD), used to compute the cost of this profile's token usage. 0 = not priced.",
+            )}
           </p>
 
           <div className="grid gap-3 rounded-lg border p-3">
@@ -1044,6 +1047,7 @@ function ProfileSheet({
 export default function LLMPage() {
   const [tab, setTab] = useQueryState("tab", "profiles", ["profiles", "retry"]);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
+  const [costCurrency, setCostCurrency] = React.useState<"USD" | "EUR" | "CNY">("USD");
   const [pool, setPool] = React.useState<LLMPoolStatus | null>(null);
   const [poolOpen, setPoolOpen] = React.useState(false);
   // The drawer's open flag and its content are stored separately: editing stays put on close, otherwise during the closing animation the title would flash
@@ -1074,7 +1078,26 @@ export default function LLMPage() {
 
   React.useEffect(() => {
     void load();
+    api
+      .settings()
+      .then((s) => {
+        if (s.cost_currency === "USD" || s.cost_currency === "EUR" || s.cost_currency === "CNY") {
+          setCostCurrency(s.cost_currency);
+        }
+      })
+      .catch(() => undefined);
   }, [load]);
+
+  async function changeCurrency(next: string) {
+    const cur = next as "USD" | "EUR" | "CNY";
+    try {
+      await api.setSettings({ cost_currency: cur });
+      setCostCurrency(cur);
+      toast.success(t("Cost currency set to {currency}", { currency: cur }));
+    } catch (e) {
+      toast.error(t("Save failed: {error}", { error: (e as Error).message }));
+    }
+  }
 
   // The health badge on each card reads pool state by profile id.
   const health = React.useMemo(() => {
@@ -1121,6 +1144,16 @@ export default function LLMPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Select value={costCurrency} onValueChange={(v) => void changeCurrency(v)}>
+            <SelectTrigger className="w-24" size="sm" title={t("Currency for cost display and profile prices")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="USD">USD $</SelectItem>
+              <SelectItem value="EUR">EUR €</SelectItem>
+              <SelectItem value="CNY">CNY ¥</SelectItem>
+            </SelectContent>
+          </Select>
           <Button size="sm" variant="outline" onClick={() => setPoolOpen(true)}>
             <ZapIcon /> {t("Pool settings")}
             {poolOn && (
@@ -1134,6 +1167,48 @@ export default function LLMPage() {
           </Button>
         </div>
       </div>
+
+      <Card className="border-emerald-500/40 bg-emerald-500/5">
+        <CardContent className="flex flex-wrap items-start justify-between gap-3 p-4">
+          <div className="max-w-4xl space-y-2 text-sm">
+            <div className="flex items-center gap-2 font-medium">
+              <StarIcon className="size-4 fill-amber-400 text-amber-400" />
+              {t("Recommended LLM")} : DeepSeek V4.1 Flash 1214 Unrestricted (Venice AI)
+            </div>
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "A strong tool-calling reasoning model with a 1M-token context, tuned to reduce refusals on security work — and very cheap per token: ideal for ARES planner/worker loops.",
+              )}
+            </p>
+            <ul className="list-disc space-y-0.5 pl-5 text-muted-foreground text-xs">
+              <li>{t("1M-token context and 128K output: fewer compactions, no forgetting across long pentest sessions.")}</li>
+              <li>{t("Function calling, structured output, vision and adjustable reasoning (none / low / high / max).")}</li>
+              <li>
+                {t(
+                  "Price shown on Venice: $0.075 / 1M input and $0.30 / 1M output (standard $0.15 / $0.60 — check the live page).",
+                )}
+              </li>
+              <li>
+                {t(
+                  "Unrestricted community tune (OBLITERATUS) of DeepSeek V4.1 Flash: fewer refusals on pentest prompts, open weights, private / zero data retention.",
+                )}
+              </li>
+            </ul>
+            <p className="font-mono text-xs">
+              Format: openai · Base URL: https://api.venice.ai/api/v1 · Model: deepseek-v4-1-flash-1214-unrestricted
+            </p>
+          </div>
+          <Button asChild variant="outline" size="sm">
+            <a
+              href="https://docs.venice.ai/models/deepseek-v4-1-flash-1214-unrestricted"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ExternalLinkIcon className="size-4" /> {t("Venice docs")}
+            </a>
+          </Button>
+        </CardContent>
+      </Card>
 
       <Tabs value={tab} onValueChange={setTab} className="flex-1">
         <TabsList>

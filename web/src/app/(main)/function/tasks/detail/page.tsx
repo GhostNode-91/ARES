@@ -5,11 +5,21 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { ArchiveIcon, ArrowLeftIcon, BrainIcon, CheckIcon, CircleAlertIcon, PauseIcon, PlayIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArrowLeftIcon,
+  BrainIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  ClockIcon,
+  PauseIcon,
+  PlayIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
+import { CONFIRM_WORD, TypeToConfirm } from "@/components/type-to-confirm";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -36,9 +46,11 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useCostCurrency } from "@/hooks/use-cost-currency";
 import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { formatCost, formatDurationSeconds, formatTokens, taskDurationSeconds } from "@/lib/format";
 import { setVisibleInterval } from "@/lib/polling";
 import type { LLMProfile, Task } from "@/lib/types";
 
@@ -250,6 +262,8 @@ function TaskDetailInner() {
   const { pendingSummary, profiles } = state;
   const interceptPendingCount = pendingSummary.total;
   const archiving = state.requests.archive.pending;
+  const costCurrency = useCostCurrency();
+  const [archiveConfirmText, setArchiveConfirmText] = React.useState("");
   const resumingPlanning = state.requests.resumePlanning.pending;
 
   React.useEffect(() => {
@@ -430,6 +444,10 @@ function TaskDetailInner() {
       {archiving ? <Spinner /> : <ArchiveIcon />}
     </Button>
   );
+  const taskSecs = taskDurationSeconds(task, Math.floor(Date.now() / 1000));
+  const taskTokenIn = task.tokens?.input_tokens ?? 0;
+  const taskTokenOut = task.tokens?.output_tokens ?? 0;
+  const taskTokenCache = task.tokens?.cache_read_tokens ?? 0;
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
@@ -451,6 +469,47 @@ function TaskDetailInner() {
           <Separator orientation="vertical" className="mx-1 hidden h-4 sm:block" />
           <TaskLLMControl task={task} profiles={profiles} onUpdated={load} />
           <StatusBadge domain={terminal ? "task" : "engine"} value={terminal ? task.status : engineMode} dot />
+          {taskSecs > 0 && (
+            <span
+              className="hidden items-center gap-1 rounded-md border px-2 py-0.5 text-muted-foreground text-xs tabular-nums sm:inline-flex"
+              title={t("Run duration (from first real start)")}
+            >
+              <ClockIcon className="size-3.5" />
+              {formatDurationSeconds(taskSecs)}
+            </span>
+          )}
+          {taskTokenIn + taskTokenOut > 0 && (
+            <span
+              className="hidden items-center gap-1 rounded-md border px-2 py-0.5 text-muted-foreground text-xs tabular-nums sm:inline-flex"
+              title={t("Tokens used — input {input} (cache {cache}), output {output}", {
+                input: taskTokenIn,
+                cache: taskTokenCache,
+                output: taskTokenOut,
+              })}
+            >
+              {formatTokens(taskTokenIn + taskTokenOut)} {t("tokens")}
+            </span>
+          )}
+          {(typeof task.cost_eur === "number" || (task.budget_eur ?? 0) > 0) && (
+            <span
+              className={`hidden items-center gap-1 rounded-md border px-2 py-0.5 text-xs tabular-nums sm:inline-flex ${
+                (task.budget_eur ?? 0) > 0 && (task.cost_eur ?? 0) >= (task.budget_eur ?? 0)
+                  ? "border-destructive/50 font-medium text-destructive"
+                  : "text-muted-foreground"
+              }`}
+              title={
+                (task.budget_eur ?? 0) > 0
+                  ? t("Cost {cost} · budget {budget}", {
+                      cost: formatCost(task.cost_eur ?? 0, costCurrency),
+                      budget: formatCost(task.budget_eur, costCurrency),
+                    })
+                  : t("Cost is computed from the prices set on the LLM profiles")
+              }
+            >
+              {formatCost(task.cost_eur ?? 0, costCurrency)}
+              {(task.budget_eur ?? 0) > 0 && <span> / {formatCost(task.budget_eur, costCurrency)}</span>}
+            </span>
+          )}
           {planning && (
             <>
               <Tooltip>
@@ -471,7 +530,11 @@ function TaskDetailInner() {
             </>
           )}
           {canArchive ? (
-            <AlertDialog>
+            <AlertDialog
+              onOpenChange={(open) => {
+                if (!open) setArchiveConfirmText("");
+              }}
+            >
               <AlertDialogTrigger asChild>{archiveTrigger}</AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
@@ -482,9 +545,20 @@ function TaskDetailInner() {
                     )}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
+                <TypeToConfirm
+                  id="detail-archive-confirm"
+                  value={archiveConfirmText}
+                  onChange={setArchiveConfirmText}
+                  disabled={archiving}
+                />
                 <AlertDialogFooter>
-                  <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void archiveTask()}>{t("Confirm archive")}</AlertDialogAction>
+                  <AlertDialogCancel disabled={archiving}>{t("Cancel")}</AlertDialogCancel>
+                  <AlertDialogAction
+                    disabled={archiving || archiveConfirmText !== CONFIRM_WORD}
+                    onClick={() => void archiveTask()}
+                  >
+                    {t("Confirm archive")}
+                  </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -531,7 +605,13 @@ function TaskDetailInner() {
       {/* Tab content */}
       <div className="flex-1 p-4 lg:p-6">
         <TabsContent value="sessions" className="mt-0">
-          <SessionsTab taskId={id} taskPaused={task?.status === "paused"} pendingIntercepts={pendingSummary.agents} />
+          <SessionsTab
+            taskId={id}
+            taskPaused={task?.status === "paused"}
+            pendingIntercepts={pendingSummary.agents}
+            taskCost={task?.cost_eur}
+            taskBudget={task?.budget_eur}
+          />
         </TabsContent>
         <TabsContent value="overview" className="mt-0">
           <OverviewTab taskId={id} />

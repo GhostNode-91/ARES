@@ -122,6 +122,15 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 	}
 	var companyIDs []int64
 	seenComp := map[int64]bool{}
+	if allowAll, err := pg.TaskEgressAllowAll(tid); err != nil {
+		errs = append(errs, fmt.Errorf("task egress_allow_all: %w", err))
+	} else {
+		info.AllowAllEgress = allowAll
+	}
+	if pg.EgressMode() == db.EgressModeDenyAll {
+		info.DenyAllEgress = true
+		info.AllowAllEgress = false
+	}
 	if rows, err := pg.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,''), COALESCE(company_id,0) FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, tid); err == nil {
 		defer rows.Close()
 		for rows.Next() {
@@ -207,7 +216,7 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 // them), so the per-task proxy starts empty and denies every connection. ""
 // when there is nothing to warn about.
 func emptyEgressScopeWarning(pg *db.DB, tid int64, info agent.SandboxRunInfo) string {
-	if pg == nil || tid <= 0 || len(info.ScopeDomains) > 0 || len(info.ScopeCIDRs) > 0 {
+	if pg == nil || tid <= 0 || info.AllowAllEgress || info.DenyAllEgress || len(info.ScopeDomains) > 0 || len(info.ScopeCIDRs) > 0 {
 		return ""
 	}
 	var n int

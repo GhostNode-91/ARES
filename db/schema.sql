@@ -570,6 +570,12 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS target_gate_opt_out BOOLEAN NOT NULL 
 -- while this switch is on. On by default: the operator consents once per task instead
 -- of approving every host the agent names. Agent rows keep source='agent'.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS agent_scope_auto_approve BOOLEAN NOT NULL DEFAULT true;
+-- Per-task egress allow-all switch: the sandbox proxy accepts every public host
+-- and IP without a scope row; private and metadata addresses stay denied.
+-- Default true (migration 0032_task_egress_allow_all_default_true.sql).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS egress_allow_all BOOLEAN NOT NULL DEFAULT true;
+-- Per-task cost budget in EUR (same unit as llm_profiles.price_*_per_m). 0 = no cost budget.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS budget_eur DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS llm_rotate BOOLEAN NOT NULL DEFAULT false;
 -- Concurrency-limit hold state; backfills old databases. true=queued due to the concurrency limit, auto-starts when a slot frees up.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS queued BOOLEAN NOT NULL DEFAULT false;

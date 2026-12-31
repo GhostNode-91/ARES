@@ -249,6 +249,8 @@ func (e *Engine) settleTask(ctx context.Context, t *Task, reason string) {
 		log.Printf("[budget] task %s run budget exhausted, entering the settle sequence", t.ID)
 	case db.EndReasonROI:
 		log.Printf("[roi] task %s ROI stop, entering the settle sequence", t.ID)
+	case db.EndReasonApprovalWait:
+		log.Printf("[approval] task %s approval stall stop, entering the settle sequence", t.ID)
 	default:
 		log.Printf("[deadline] task %s reached the timeout limit, entering the settle sequence", t.ID)
 	}
@@ -316,6 +318,11 @@ func (e *Engine) settleTask(ctx context.Context, t *Task, reason string) {
 	case db.EndReasonROI:
 		if t.Store != nil {
 			summary := "Task ROI stop: no useful finding for too long, task stopped (final state " + status + ")"
+			e.emitActivity(t, db.Activity{Worker: "system", Kind: "text", Summary: summary})
+		}
+	case db.EndReasonApprovalWait:
+		if t.Store != nil {
+			summary := "Task stopped: blocked on a pending approval request for too long (final state " + status + ")"
 			e.emitActivity(t, db.Activity{Worker: "system", Kind: "text", Summary: summary})
 		}
 	}

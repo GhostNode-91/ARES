@@ -51,7 +51,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     <img src="/logo.png" alt="" aria-hidden="true" width={40} height={40} className="shrink-0" />
                   </picture>
                 </span>
-                <span className="font-semibold text-base">{APP_CONFIG.name}</span>
+                <span className="flex min-w-0 flex-col leading-tight">
+                  <span className="font-semibold text-base">{APP_CONFIG.name}</span>
+                  <span className="truncate text-[10px] text-muted-foreground">{APP_CONFIG.slogan}</span>
+                </span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

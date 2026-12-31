@@ -30,6 +30,22 @@ services:
     logging: *default-logging
     restart: unless-stopped
 
+  # Optional outbound tunnel for phone access: starts only with
+  # `docker compose --profile tunnel up -d`. ARES stays bound to 127.0.0.1;
+  # this container reaches it over the compose network (http://artex:8787).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - artex
+    networks:
+      - default
+    logging: *default-logging
+
   artex:
     # Built from this checkout. The previous reference was a third-party
     # namespace whose repository is gone: whoever controls that name could

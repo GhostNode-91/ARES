@@ -4,6 +4,8 @@
 
 # ARES
 
+**Your pentest starts with one sentence.**
+
 **Autonomous penetration testing that keeps its receipts.**
 
 
@@ -24,6 +26,10 @@ and every finding stays bound to the assets and HTTP traffic that prove it.
 ARES is a modified distribution of [ARTEX](https://github.com/BaaRai/ARTEX), which the
 [NOTICE](NOTICE) file credits and lists the changes against. The internal names stay `artex`
 (binary, `ARTEX_*` variables, Go module) so existing deployments keep working.
+
+See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) for the 0.7.x operator additions: Scan express,
+golden scans, the Proxy modes, Phone tunnel/QR access, server-side Export, cost/currency/budget
+tracking, the in-app Guide and the recommended LLM/VPN/password-manager setup.
 
 ARES is a self-hosted, LLM-driven penetration testing platform. It is not a chat wrapper around
 a scanner: a planner splits a goal into intents, workers execute them with real tools, and the

@@ -40,6 +40,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("[egress-proxy] invalid scope policy: %v", err)
 	}
+	// Per-task allow-all switch: every public host and IP is accepted without a
+	// scope row; private, loopback and metadata addresses stay denied.
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ARTEX_SCOPE_ALLOW_ALL"))) {
+	case "1", "true", "on", "yes":
+		policy.AllowAll = true
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ARTEX_SCOPE_DENY_ALL"))) {
+	case "1", "true", "on", "yes":
+		policy.DenyAll = true
+	}
 	proxy := sandbox.NewEgressProxy(policy)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -47,7 +57,7 @@ func main() {
 
 	httpAddr := fmt.Sprintf(":%d", httpPort)
 	socksAddr := fmt.Sprintf(":%d", socksPort)
-	log.Printf("[egress-proxy] task=%s http=%s socks5=%s domains=%d cidrs=%d", taskID, httpAddr, socksAddr, len(domains), len(cidrs))
+	log.Printf("[egress-proxy] task=%s http=%s socks5=%s domains=%d cidrs=%d allow_all=%t deny_all=%t", taskID, httpAddr, socksAddr, len(domains), len(cidrs), policy.AllowAll, policy.DenyAll)
 	if err := proxy.ListenAndServe(ctx, httpAddr, socksAddr); err != nil {
 		log.Fatalf("[egress-proxy] failed: %v", err)
 	}

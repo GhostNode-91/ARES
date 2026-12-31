@@ -81,6 +81,7 @@ const banner = `
 func printBanner(addr string) {
 	fmt.Print(banner)
 	fmt.Println("  AI autonomous penetration testing system")
+	fmt.Println("  Your pentest starts with one sentence.")
 	fmt.Printf("  version %s  ·  %s/%s  ·  %s  ·  listening on %s\n\n",
 		version, runtime.GOOS, runtime.GOARCH, runtime.Version(), addr)
 }

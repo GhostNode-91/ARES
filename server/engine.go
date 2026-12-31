@@ -160,6 +160,7 @@ type Engine struct {
 	inflight     sync.Map // taskID -> *int64, count of in-flight planner.Plan + worker.Execute (for drain)
 	coordStarted sync.Map // taskID -> bool, whether the deadline coordinator has started (deduplicated across Run/reload)
 	budgets      sync.Map // taskID -> *agent.BudgetLedger, run budget meter (nil = no budget configured; see engine_budget.go)
+	costCache    sync.Map // taskID -> costBudgetCache (short TTL cache of TaskCostEur vs task budget)
 	roiStates    sync.Map // taskID -> *roiState, pause bookkeeping for the ROI stop (see engine_roi.go)
 
 	// resolve returns a task's dedicated planner/worker (wired by the server as the
@@ -1153,6 +1154,11 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		// new intent for 15 min, or 60 min with no useful finding → settle like the
 		// run budget (end_reason="roi"). Pure Go, no LLM call.
 		if e.roiStop(ctx, t) {
+			return
+		}
+		// Approval stall: a task blocked on a pending approval request for more
+		// than 30 min (ARTEX_APPROVAL_STALL_AFTER) is stopped. Pure Go, no LLM call.
+		if e.approvalStallStop(ctx, t) {
 			return
 		}
 		// Run budget (off by default): no worker affordable any more → the forced

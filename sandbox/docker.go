@@ -481,6 +481,12 @@ func scopeFingerprint(domains, cidrs []string) string {
 }
 
 func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDomains, scopeCIDRs []string) (*taskContainers, error) {
+	return b.ensureTaskScope(ctx, taskID, scopeDomains, scopeCIDRs, false, false)
+}
+
+// ensureTaskScope is ensureTask plus the task's egress allow-all switch: the
+// proxy is recreated when the scope or the switch changes.
+func (b *DockerBackend) ensureTaskScope(ctx context.Context, taskID string, scopeDomains, scopeCIDRs []string, allowAll, denyAll bool) (*taskContainers, error) {
 	b.mu.Lock()
 	tc := b.tasks[taskID]
 	if tc == nil {
@@ -503,6 +509,12 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 	proxyName := "artex-egress-" + taskID
 	workerName := "artex-worker-" + taskID
 	sh := scopeFingerprint(scopeDomains, scopeCIDRs)
+	if allowAll {
+		sh = "allow_all|" + sh
+	}
+	if denyAll {
+		sh = "deny_all|" + sh
+	}
 
 	if tc.scopeHash == sh {
 		proxyOK := tc.proxyID != "" && b.startContainer(ctx, tc.proxyID) == nil
@@ -553,6 +565,12 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 			fmt.Sprintf("ARTEX_PROXY_PORT=%d", DefaultProxyPort),
 			fmt.Sprintf("ARTEX_SOCKS_PORT=%d", DefaultSocksPort),
 			"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
+		}
+		if allowAll {
+			proxyEnv = append(proxyEnv, "ARTEX_SCOPE_ALLOW_ALL=1")
+		}
+		if denyAll {
+			proxyEnv = append(proxyEnv, "ARTEX_SCOPE_DENY_ALL=1")
 		}
 		// The proxy builds its policy itself, so the packaged research-source list
 		// lives in its image and only an explicit override has to cross the boundary:
@@ -644,10 +662,10 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 					"/tmp":       "rw,noexec,nosuid,size=512m",
 					"/home/exec": fmt.Sprintf("rw,nosuid,size=128m,uid=%d,gid=%d,mode=0700", WorkerUID, WorkerGID),
 				},
-				"Binds":       []string{
-				b.hostTaskDir(ctx, taskID) + ":/workspace:rw",
-				b.resolveHostSkillsRoot(ctx) + ":/app/skills:ro",
-			},
+				"Binds": []string{
+					b.hostTaskDir(ctx, taskID) + ":/workspace:rw",
+					b.resolveHostSkillsRoot(ctx) + ":/app/skills:ro",
+				},
 				"NetworkMode": netName,
 			},
 		}
@@ -707,7 +725,7 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 		retry.Stderr = withProcessLimitNote(retry.Stderr, "the limit is still reached after killing leftover processes; do not retry this command now, run fewer processes at the same time")
 		return retry, nil
 	}
-	retry.Stderr = strings.TrimSpace("[sandbox] the worker was out of process slots; leftover processes of this task were killed and the command was run again\n" + retry.Stderr) + "\n"
+	retry.Stderr = strings.TrimSpace("[sandbox] the worker was out of process slots; leftover processes of this task were killed and the command was run again\n"+retry.Stderr) + "\n"
 	return retry, nil
 }
 
@@ -756,7 +774,7 @@ func (b *DockerBackend) killLeftoverProcesses(ctx context.Context, taskID string
 // (zero shell interpolation, isolated process group, SIGTERM -> 5s -> SIGKILL on timeout).
 func (b *DockerBackend) execOnce(ctx context.Context, taskID string, req ExecRequest) (ExecResponse, error) {
 	start := time.Now()
-	tc, err := b.ensureTask(ctx, taskID, req.ScopeDomains, req.ScopeCIDRs)
+	tc, err := b.ensureTaskScope(ctx, taskID, req.ScopeDomains, req.ScopeCIDRs, req.AllowAllEgress, req.DenyAllEgress)
 	if err != nil {
 		return ExecResponse{}, err
 	}

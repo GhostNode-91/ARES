@@ -1,9 +1,9 @@
 package db
 
 import (
-	"database/sql"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -87,51 +87,95 @@ VALUES (NULLIF($1,''),$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),$6,$7,$8,$9,$
 	return err
 }
 
+// TaskCostEur returns a task's priced LLM spend (in the configured profile
+// currency) from llm_usage rows, using the profile rate or the reference model
+// price fallback. nil means no call of this task could be priced.
+func (d *DB) TaskCostEur(taskID string) (*float64, error) {
+	if d == nil || strings.TrimSpace(taskID) == "" {
+		return nil, nil
+	}
+	costs, err := d.taskUsageCosts(` AND u.task_id = $1`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	c, ok := costs[taskID]
+	if !ok || c.Priced == 0 {
+		return nil, nil
+	}
+	v := c.Cost
+	return &v, nil
+}
+
 // TokenByModel aggregates a task's LLM token usage grouped by model, most-used
 // first, from the always-on llm_usage ledger. taskID is the task registry id.
 // Accurate even with per-agent model bindings, pool rotation/failover, and
 // interrupted runs, since every call (success or error) is metered.
 func (d *DB) TokenByModel(taskID string) ([]ModelTokenStat, error) {
-	// Keep the predicate sargable for non-empty task IDs so PostgreSQL can use
-	// idx_llm_usage_model(task_id, model) instead of sequentially scanning the
-	// table via COALESCE(task_id, '').
-	var (
-		rows *sql.Rows
-		err  error
-	)
-	if taskID == "" {
-		rows, err = d.Query(`
-SELECT COALESCE(NULLIF(model,''),'(unknown)') AS model, COUNT(*) AS calls,
-       COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
-       COALESCE(SUM(cache_read),0), COALESCE(SUM(cache_write),0)
-FROM llm_usage
-WHERE task_id IS NULL OR task_id = ''
-GROUP BY model
-ORDER BY SUM(input_tokens) + SUM(output_tokens) DESC, model`)
-	} else {
-		rows, err = d.Query(`
-SELECT COALESCE(NULLIF(model,''),'(unknown)') AS model, COUNT(*) AS calls,
-       COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
-       COALESCE(SUM(cache_read),0), COALESCE(SUM(cache_write),0)
-FROM llm_usage
-WHERE task_id = $1
-GROUP BY model
-ORDER BY SUM(input_tokens) + SUM(output_tokens) DESC, model`, taskID)
+	rates, err := d.loadProfileRates()
+	if err != nil {
+		return nil, err
 	}
+	where := `u.task_id = $1`
+	args := []any{taskID}
+	if taskID == "" {
+		where = `(u.task_id IS NULL OR u.task_id = '')`
+		args = nil
+	}
+	rows, err := d.Query(`
+SELECT COALESCE(NULLIF(u.model,''),'(unknown)') AS model, COALESCE(u.profile_name,''),
+       COUNT(*), COALESCE(SUM(u.input_tokens),0), COALESCE(SUM(u.output_tokens),0),
+       COALESCE(SUM(u.cache_read),0), COALESCE(SUM(u.cache_write),0)
+FROM llm_usage u
+WHERE `+where+`
+GROUP BY u.model, u.profile_name`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []ModelTokenStat{}
+	byModel := map[string]*ModelTokenStat{}
 	for rows.Next() {
-		var m ModelTokenStat
-		if err := rows.Scan(&m.Model, &m.Calls, &m.InputTokens, &m.OutputTokens,
-			&m.CacheReadTokens, &m.CacheWriteTokens); err != nil {
+		var model, profile string
+		var calls, input, output, cacheRead, cacheWrite int
+		if err := rows.Scan(&model, &profile, &calls, &input, &output, &cacheRead, &cacheWrite); err != nil {
 			return nil, err
 		}
-		out = append(out, m)
+		m := byModel[model]
+		if m == nil {
+			m = &ModelTokenStat{Model: model}
+			byModel[model] = m
+		}
+		m.Calls += calls
+		m.InputTokens += input
+		m.OutputTokens += output
+		m.CacheReadTokens += cacheRead
+		m.CacheWriteTokens += cacheWrite
+		if cost, ok := priceUsage(rates, profile, model, input, output, cacheRead, cacheWrite); ok {
+			cur := 0.0
+			if m.CostEur != nil {
+				cur = *m.CostEur
+			}
+			cur += cost
+			m.CostEur = &cur
+		} else {
+			m.UnpricedCalls += calls
+		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]ModelTokenStat, 0, len(byModel))
+	for _, m := range byModel {
+		out = append(out, *m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		left := out[i].InputTokens + out[i].OutputTokens
+		right := out[j].InputTokens + out[j].OutputTokens
+		if left != right {
+			return left > right
+		}
+		return out[i].Model < out[j].Model
+	})
+	return out, nil
 }
 
 // ProfileUsage aggregates the whole ledger's token spend for one LLM profile

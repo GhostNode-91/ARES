@@ -16,6 +16,7 @@ export interface Task {
   status: TaskStatus;
   created_at: string;
   created_unix?: number; // created_at as unix seconds (run-duration calc)
+  first_run_unix?: number; // first_run_at as unix seconds (real run start, 0/unset if never stamped)
   completed_at?: string; // RFC3339 finish time (done/failed); "" if unfinished
   completed_unix?: number; // completed_at as unix seconds (0/undef if unfinished)
   last_activity_unix?: number; // unix seconds of the last activity (0/undef if none)
@@ -30,6 +31,8 @@ export interface Task {
   goals_met?: number;
   engine_mode?: EngineMode;
   tokens?: TokenTotal; // whole-task token consumption
+  cost_eur?: number | null; // priced LLM spend in EUR (null/absent = no priced profile)
+  budget_eur?: number; // per-task cost budget in EUR (0 = no limit)
   llm_profile_id?: number; // LLM profile used; absent = default profile
   llm_profile_ids?: number[]; // ordered task-level failover chain
   llm_rotate?: boolean;
@@ -981,6 +984,8 @@ export interface ProfileDayUsage {
 export interface UsageStats {
   by_profile: ProfileUsage[];
   daily: ProfileDayUsage[];
+  total_cost_eur?: number | null;
+  total_cost_unpriced_calls?: number;
 }
 
 // Per-model token usage for one task (GET /api/llm/records/by-model), from the
@@ -992,6 +997,8 @@ export interface ModelTokenStat {
   output_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
+  cost_eur?: number | null;
+  unpriced_calls?: number;
 }
 
 export interface Session {
@@ -1196,6 +1203,15 @@ export interface Settings {
   notify_assets_max_shown?: number; // asset names listed per finding, 0-50, default 3
   // Target noise profile; the stored setting wins over ARTEX_NOISE_PROFILE. Applies to the next request.
   noise_profile?: NoiseProfileName;
+  // Global sandbox egress mode: allow_all (public hosts/IPs without scope),
+  // scope_only (only approved scope and research sources), deny_all (block all).
+  sandbox_egress_mode?: "allow_all" | "scope_only" | "deny_all";
+  // Public HTTPS URL of the remote-access tunnel, used by the Phone page QR.
+  public_url?: string;
+  // Relative export folder inside the data directory (default exports).
+  export_dir?: string;
+  // Currency for cost display and profile price entry: USD | EUR | CNY.
+  cost_currency?: "USD" | "EUR" | "CNY";
 }
 
 export type NoiseProfileName = "off" | "quiet" | "balanced" | "aggressive";

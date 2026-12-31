@@ -62,6 +62,11 @@ type Task struct {
 	// situation view (the scope field is still kept). company associations (task_scope kind=company)
 	// are unrelated to this switch and never affected. See db/task_scope.go.
 	CoverageEnabled bool `json:"coverage_enabled"`
+	// EgressAllowAll lets the sandbox proxy accept every public host and IP
+	// without a scope row; private, loopback and metadata addresses stay denied.
+	EgressAllowAll bool `json:"egress_allow_all"`
+	// BudgetEur is the per-task cost budget in EUR (0 = no cost budget).
+	BudgetEur float64 `json:"budget_eur"`
 }
 
 // TaskDeleteResult reports optional related-data cleanup performed in the same
@@ -284,10 +289,18 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 	} else {
 		t.TargetGate = hasScope
 	}
+	// New tasks follow the global sandbox egress mode: allow_all on, every
+	// other mode off (deny_all is enforced at run time as well).
+	egressAllowAll := true
+	var egressMode string
+	if err := tx.QueryRow(`SELECT value FROM settings WHERE key=$1`, SettingSandboxEgressMode).Scan(&egressMode); err == nil {
+		egressAllowAll = NormalizeEgressMode(egressMode) == EgressModeAllowAll
+	}
+	t.EgressAllowAll = egressAllowAll
 	if err := tx.QueryRow(`
-INSERT INTO tasks(name, category_id, description, goal, exploration_id, llm_profile_id, active_llm_profile_id, timeout_seconds, plan_heartbeat_seconds, plan_quiet_mode, coverage_enabled, llm_rotate, target_gate, target_gate_opt_out)
-VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,$12,$13)
-RETURNING id, status, paused, created_at`, opts.Name, opts.CategoryID, description, goal, expID, active, opts.TimeoutSeconds, opts.PlanHeartbeatSeconds, quietMode, coverageEnabled, rotate, t.TargetGate, targetGateOptOut).Scan(&t.ID, &t.Status, &t.Paused, &t.CreatedAt); err != nil {
+INSERT INTO tasks(name, category_id, description, goal, exploration_id, llm_profile_id, active_llm_profile_id, timeout_seconds, plan_heartbeat_seconds, plan_quiet_mode, coverage_enabled, llm_rotate, target_gate, target_gate_opt_out, egress_allow_all)
+VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+RETURNING id, status, paused, created_at`, opts.Name, opts.CategoryID, description, goal, expID, active, opts.TimeoutSeconds, opts.PlanHeartbeatSeconds, quietMode, coverageEnabled, rotate, t.TargetGate, targetGateOptOut, egressAllowAll).Scan(&t.ID, &t.Status, &t.Paused, &t.CreatedAt); err != nil {
 		return nil, err
 	}
 	if err := insertTaskRelations(tx, t.ID, opts.SourceTaskIDs); err != nil {
@@ -491,11 +504,11 @@ func insertTaskLLMProfiles(tx *sql.Tx, taskID int64, profileIDs []int64) error {
 
 const taskCols = `id, COALESCE(name,''), category_id,
 COALESCE((SELECT category.name FROM task_categories category WHERE category.id=tasks.category_id),''),
-description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(queue_mode,''), llm_profile_id, active_llm_profile_id, COALESCE(parent_ref,''), pinned_at, created_at, completed_at, COALESCE(timeout_seconds,0), COALESCE(plan_heartbeat_seconds,300), COALESCE(plan_quiet_mode,true), COALESCE(coverage_enabled,true), COALESCE(llm_rotate,false), first_run_at, deadline_at, target_gate`
+description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(queue_mode,''), llm_profile_id, active_llm_profile_id, COALESCE(parent_ref,''), pinned_at, created_at, completed_at, COALESCE(timeout_seconds,0), COALESCE(plan_heartbeat_seconds,300), COALESCE(plan_quiet_mode,true), COALESCE(coverage_enabled,true), COALESCE(llm_rotate,false), first_run_at, deadline_at, target_gate, COALESCE(egress_allow_all,true), COALESCE(budget_eur,0)`
 
 func scanTask(sc interface{ Scan(...any) error }) (*Task, error) {
 	var t Task
-	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate); err != nil {
+	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.EgressAllowAll, &t.BudgetEur); err != nil {
 		return nil, err
 	}
 	t.Pinned = t.PinnedAt != nil
@@ -547,14 +560,20 @@ type TaskPatch struct {
 	// operator-approved; nil = leave unchanged. Turning it on also promotes the
 	// rows already waiting, so the operator does not approve them by hand.
 	AgentScopeAutoApprove *bool
-	ChangedBy             string
-	ClientIP              string
+	// EgressAllowAll flips the sandbox proxy's allow-all switch for this task;
+	// nil = leave unchanged.
+	EgressAllowAll *bool
+	// BudgetEur sets the per-task cost budget in EUR (0 = no limit); nil = leave
+	// unchanged. The engine wraps the task up when the priced cost reaches it.
+	BudgetEur *float64
+	ChangedBy string
+	ClientIP  string
 }
 
 // UpdateTask applies a metadata patch and records target gate changes in task activity.
 // Re-pinning an already pinned task preserves its original position.
 func (d *DB) UpdateTask(id int64, patch TaskPatch) (*Task, error) {
-	if patch.TargetGate == nil && patch.AgentScopeAutoApprove == nil {
+	if patch.TargetGate == nil && patch.AgentScopeAutoApprove == nil && patch.EgressAllowAll == nil {
 		return updateTask(d, id, patch)
 	}
 	tx, err := d.Begin()
@@ -620,9 +639,11 @@ func updateTask(q queryRower, id int64, patch TaskPatch) (*Task, error) {
 	plan_quiet_mode = CASE WHEN $5::boolean THEN $6 ELSE plan_quiet_mode END,
 	target_gate = CASE WHEN $7::boolean THEN $8 ELSE target_gate END,
 	target_gate_opt_out = CASE WHEN $7::boolean THEN (NOT $8) ELSE target_gate_opt_out END,
-	agent_scope_auto_approve = CASE WHEN $9::boolean THEN $10 ELSE agent_scope_auto_approve END
+	agent_scope_auto_approve = CASE WHEN $9::boolean THEN $10 ELSE agent_scope_auto_approve END,
+	egress_allow_all = CASE WHEN $11::boolean THEN $12 ELSE egress_allow_all END,
+	budget_eur = CASE WHEN $13::boolean THEN $14 ELSE budget_eur END
 WHERE id=$1 AND deleted_at IS NULL
-RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned, patch.PlanQuietMode != nil, patch.PlanQuietMode, patch.TargetGate != nil, patch.TargetGate, patch.AgentScopeAutoApprove != nil, patch.AgentScopeAutoApprove))
+RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned, patch.PlanQuietMode != nil, patch.PlanQuietMode, patch.TargetGate != nil, patch.TargetGate, patch.AgentScopeAutoApprove != nil, patch.AgentScopeAutoApprove, patch.EgressAllowAll != nil, patch.EgressAllowAll, patch.BudgetEur != nil, patch.BudgetEur))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -630,6 +651,21 @@ RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned, patch.Pla
 		return nil, err
 	}
 	return task, nil
+}
+
+// TaskEgressAllowAll reports the task's sandbox allow-all switch: true means the
+// egress proxy accepts every public host and IP without a scope row. A missing
+// row reads as off; the column defaults to on.
+func (d *DB) TaskEgressAllowAll(taskID int64) (bool, error) {
+	if taskID <= 0 {
+		return false, nil
+	}
+	var on bool
+	err := d.QueryRow(`SELECT COALESCE(egress_allow_all,true) FROM tasks WHERE id=$1 AND deleted_at IS NULL`, taskID).Scan(&on)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return on, err
 }
 
 // GetTask returns one alive task (nil if not found/deleted).

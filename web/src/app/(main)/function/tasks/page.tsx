@@ -46,10 +46,12 @@ import {
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { ScanExpressDialog } from "@/components/scan-express-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
 import { TaskTemplateControls } from "@/components/task-template-controls";
+import { CONFIRM_WORD, TypeToConfirm } from "@/components/type-to-confirm";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -120,10 +122,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useCostCurrency } from "@/hooks/use-cost-currency";
 import { useQueryState } from "@/hooks/use-query-state";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
-import { formatBytes, formatTokens } from "@/lib/format";
+import { formatBytes, formatCost, formatDurationSeconds, formatTokens, type CostCurrency } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { setVisibleInterval } from "@/lib/polling";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
@@ -167,22 +170,14 @@ const MAX_SOURCE_TASKS = 8;
 
 // fmtDuration renders a run duration in seconds as a compact human string.
 function fmtDuration(sec: number): string {
-  if (sec <= 0) return "—";
-  const d = Math.floor(sec / 86400);
-  const h = Math.floor((sec % 86400) / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = sec % 60;
-  if (d > 0) return t("{d}d {h}h", { d, h });
-  if (h > 0) return t("{h}h {m}m", { h, m });
-  if (m > 0) return t("{m}m {s}s", { m, s });
-  return t("{s}s", { s });
+  return formatDurationSeconds(sec);
 }
 
-// taskDuration is the task's run duration in seconds: created → now while running,
-// created → completion for a finished task, else created → last activity. 0 when it
-// never ran (no activity yet).
+// taskDuration is the task's run duration in seconds: first real run (or
+// created) → now while running, → completion for a finished task, else → last
+// activity. 0 when it never ran (no activity yet).
 function taskDuration(task: Task, nowSec: number): number {
-  const start = task.created_unix ?? 0;
+  const start = task.first_run_unix && task.first_run_unix > 0 ? task.first_run_unix : (task.created_unix ?? 0);
   if (!start) return 0;
   const end =
     task.status === "running"
@@ -298,6 +293,7 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
 }
 
 export default function TasksPage() {
+  const costCurrency = useCostCurrency();
   // The sidebar's company switcher: the server returns only the tasks scoped to it.
   const companyId = useActiveCompanyID();
   const [activeTab, setActiveTab] = useQueryState("tab", "current", ["current", "archived"]);
@@ -947,6 +943,7 @@ export default function TasksPage() {
                 onChanged={refreshCategoriesAndTasks}
                 onTaskMoved={applyTaskCategoryMove}
               />
+              <ScanExpressDialog />
               <CreateTaskSheet
                 tasks={tasks}
                 categories={categories}
@@ -964,7 +961,7 @@ export default function TasksPage() {
                 {t("No matching tasks.")}
               </div>
             ) : (
-              <Table className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
+              <Table className="table-fixed **:data-[slot='table-cell']:overflow-hidden **:data-[slot='table-cell']:px-3 **:data-[slot='table-head']:px-3">
                 <TableHeader className="[&_tr]:border-t">
                   <TableRow>
                     <TableHead className="w-10">
@@ -979,12 +976,12 @@ export default function TasksPage() {
                       label="ID"
                       activeField={sortField}
                       direction={sortDirection}
-                      className="font-mono"
+                      className="w-14 font-mono"
                       onSort={sortTasksBy}
                     />
-                    <TableHead>{t("Name")}</TableHead>
-                    <TableHead>{t("Description")}</TableHead>
-                    <TableHead>{t("Goal")}</TableHead>
+                    <TableHead className="w-44">{t("Name")}</TableHead>
+                    <TableHead className="w-32">{t("Description")}</TableHead>
+                    <TableHead className="w-32">{t("Goal")}</TableHead>
                     <SortableTaskHead
                       field="status"
                       label={t("Status")}
@@ -992,30 +989,27 @@ export default function TasksPage() {
                       direction={sortDirection}
                       onSort={sortTasksBy}
                     />
-                    <TableHead className="text-center">{t("Goal progress")}</TableHead>
-                    <TableHead className="text-center" title={t("Critical / High / Medium / Low")}>
-                      {t("Findings")} <span className="font-normal text-muted-foreground">{t("C/H/M/L")}</span>
+                    <TableHead className="w-16 text-center" title={t("Goal progress")}>
+                      {t("Goals")}
                     </TableHead>
-                    <TableHead className="text-center">{t("Running workers")}</TableHead>
+                    <TableHead className="w-24 text-center" title={t("Critical / High / Medium / Low")}>
+                      {t("Findings")}
+                    </TableHead>
+                    <TableHead className="w-20 text-center" title={t("Running workers")}>
+                      {t("Workers")}
+                    </TableHead>
                     <SortableTaskHead
                       field="duration"
                       label={t("Duration")}
                       activeField={sortField}
                       direction={sortDirection}
                       align="right"
+                      className="w-24"
                       onSort={sortTasksBy}
                     />
-                    <TableHead className="text-right">{t("Token")}</TableHead>
-                    <SortableTaskHead
-                      field="created"
-                      label={t("Created at")}
-                      activeField={sortField}
-                      direction={sortDirection}
-                      align="right"
-                      onSort={sortTasksBy}
-                    />
-                    <TableHead className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
-                      {t("Actions")}
+                    <TableHead className="w-44 text-right">{t("Tokens · Cost")}</TableHead>
+                    <TableHead className="sticky right-0 z-20 w-48 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
+                      <span className="truncate">{t("Actions")}</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1024,6 +1018,7 @@ export default function TasksPage() {
                     <TaskRow
                       key={task.id}
                       task={task}
+                      costCurrency={costCurrency}
                       // only running tasks consume nowSec; other rows get 0 — with unchanged props, memo blocks the per-second tick's
                       // whole-table re-render and only the running rows advance their duration.
                       nowSec={task.status === "running" ? nowSec : 0}
@@ -1328,6 +1323,7 @@ function ConcurrencySettingsDialog() {
 // wholesale on every parent render.
 const TaskRow = React.memo(function TaskRow({
   task,
+  costCurrency,
   nowSec,
   onDelete,
   onControl,
@@ -1338,6 +1334,7 @@ const TaskRow = React.memo(function TaskRow({
   onSelectedChange,
 }: {
   task: Task;
+  costCurrency: CostCurrency;
   nowSec: number;
   onDelete: (id: string, options: DeleteTaskOptions) => Promise<void>;
   onControl: (id: string, action: "pause" | "resume") => Promise<void>;
@@ -1359,14 +1356,14 @@ const TaskRow = React.memo(function TaskRow({
       <TableCell>
         <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{task.id}</code>
       </TableCell>
-      <TableCell className="font-medium">
-        <div className="flex max-w-xs items-center gap-2">
+      <TableCell className="w-44 font-medium">
+        <div className="flex min-w-0 max-w-full items-center gap-1">
           <TaskNameEditor task={task} onRename={onRename} />
           {task.active && <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />}
           {taskIsPinned(task) && <PinIcon className="size-4 shrink-0 text-primary" aria-label={t("Pinned")} />}
         </div>
       </TableCell>
-      <TableCell className="max-w-40 text-muted-foreground">
+      <TableCell className="w-32 max-w-32 text-muted-foreground">
         <Link
           href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
           className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1375,7 +1372,7 @@ const TaskRow = React.memo(function TaskRow({
           {task.description}
         </Link>
       </TableCell>
-      <TableCell className="max-w-40 truncate text-muted-foreground" title={task.goal}>
+      <TableCell className="w-32 max-w-32 truncate text-muted-foreground" title={task.goal}>
         {task.goal}
       </TableCell>
       <TableCell>
@@ -1414,7 +1411,15 @@ const TaskRow = React.memo(function TaskRow({
           <span className="text-muted-foreground">0</span>
         )}
       </TableCell>
-      <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
+      <TableCell
+        className="whitespace-nowrap text-right text-xs tabular-nums"
+        title={(() => {
+          const start =
+            task.first_run_unix && task.first_run_unix > 0 ? task.first_run_unix : (task.created_unix ?? 0);
+          if (!start) return undefined;
+          return t("Run start: {start}", { start: new Date(start * 1000).toLocaleString(intlLocale) });
+        })()}
+      >
         {(() => {
           const secs = taskDuration(task, nowSec);
           if (secs <= 0) return <span className="text-muted-foreground">—</span>;
@@ -1425,34 +1430,58 @@ const TaskRow = React.memo(function TaskRow({
           );
         })()}
       </TableCell>
-      <TableCell
-        className="whitespace-nowrap text-right text-xs tabular-nums"
-        title={
-          task.tokens
-            ? t("Input {input} · Cache {cache} · Output {output}", {
-                input: task.tokens.input_tokens,
-                cache: task.tokens.cache_read_tokens,
-                output: task.tokens.output_tokens,
-              })
-            : undefined
-        }
-      >
-        {task.tokens ? (
-          <span className="text-muted-foreground">
-            {t("In")} <span className="text-foreground">{formatTokens(task.tokens.input_tokens)}</span>
-            {" · "}
-            {t("Cache")} <span className="text-foreground">{formatTokens(task.tokens.cache_read_tokens)}</span>
-            {" · "}
-            {t("Out")} <span className="text-foreground">{formatTokens(task.tokens.output_tokens)}</span>
-          </span>
-        ) : (
-          "—"
-        )}
+      <TableCell className="w-44 max-w-44 whitespace-nowrap text-right text-xs tabular-nums">
+        <div
+          className="truncate text-muted-foreground"
+          title={
+            task.tokens
+              ? t("Input {input} · Cache {cache} · Output {output} (total {total})", {
+                  input: task.tokens.input_tokens,
+                  cache: task.tokens.cache_read_tokens,
+                  output: task.tokens.output_tokens,
+                  total: task.tokens.input_tokens + task.tokens.output_tokens,
+                })
+              : undefined
+          }
+        >
+          {task.tokens ? (
+            <>
+              {t("In")} <span className="text-foreground">{formatTokens(task.tokens.input_tokens)}</span>
+              {" · "}
+              {t("Out")} <span className="text-foreground">{formatTokens(task.tokens.output_tokens)}</span>
+            </>
+          ) : (
+            "—"
+          )}
+        </div>
+        <div
+          className="mt-0.5 truncate"
+          title={
+            task.budget_eur && task.budget_eur > 0
+              ? t("Cost {cost} · budget {budget}", {
+                  cost: formatCost(task.cost_eur ?? 0, costCurrency),
+                  budget: formatCost(task.budget_eur, costCurrency),
+                })
+              : t("Cost is computed from the prices set on the LLM profiles")
+          }
+        >
+          {(() => {
+            if (task.cost_eur == null && !(task.budget_eur && task.budget_eur > 0)) {
+              return <span className="text-muted-foreground">—</span>;
+            }
+            const cost = task.cost_eur ?? 0;
+            const budget = task.budget_eur ?? 0;
+            const over = budget > 0 && cost >= budget;
+            return (
+              <span className={over ? "font-medium text-destructive" : "font-medium text-foreground"}>
+                {formatCost(cost, costCurrency)}
+                {budget > 0 && <span className="font-normal text-muted-foreground"> / {formatCost(budget, costCurrency)}</span>}
+              </span>
+            );
+          })()}
+        </div>
       </TableCell>
-      <TableCell className="whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">
-        {fmtDateTime(task.created_unix)}
-      </TableCell>
-      <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
+      <TableCell className="sticky right-0 z-20 w-48 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
         <div className="flex items-center justify-end gap-0.5">
           <Button
             size="icon"
@@ -1664,8 +1693,16 @@ function ArchiveConfirmDialog({
 }) {
   const [open, setOpen] = React.useState(false);
   const [pending, setPending] = React.useState(false);
+  const [confirmText, setConfirmText] = React.useState("");
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (pending) return;
+        if (!next) setConfirmText("");
+        setOpen(next);
+      }}
+    >
       <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -1676,10 +1713,11 @@ function ArchiveConfirmDialog({
             )}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <TypeToConfirm id="archive-task-confirm" value={confirmText} onChange={setConfirmText} disabled={pending} />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>{t("Cancel")}</AlertDialogCancel>
           <AlertDialogAction
-            disabled={pending}
+            disabled={pending || confirmText !== CONFIRM_WORD}
             onClick={async (event) => {
               event.preventDefault();
               setPending(true);
@@ -1791,10 +1829,18 @@ function ArchiveDeleteDialog({
 }) {
   const [open, setOpen] = React.useState(false);
   const [pending, setPending] = React.useState(false);
+  const [confirmText, setConfirmText] = React.useState("");
   const rows = archives.reduce((sum, archive) => sum + archiveDataTotal(archive), 0);
   const bytes = archives.reduce((sum, archive) => sum + archive.compressed_size, 0);
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (pending) return;
+        if (!next) setConfirmText("");
+        setOpen(next);
+      }}
+    >
       <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -1808,11 +1854,12 @@ function ArchiveDeleteDialog({
             )}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <TypeToConfirm id="archive-delete-confirm" value={confirmText} onChange={setConfirmText} disabled={pending} />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>{t("Cancel")}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            disabled={pending}
+            disabled={pending || confirmText !== CONFIRM_WORD}
             onClick={async (event) => {
               event.preventDefault();
               setPending(true);
@@ -2374,11 +2421,13 @@ function DeleteTaskDialog({
   const [open, setOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [options, setOptions] = React.useState<DeleteTaskOptions>(emptyDeleteOptions);
+  const [confirmText, setConfirmText] = React.useState("");
 
   const handleOpenChange = (next: boolean) => {
     if (deleting) return;
     setOpen(next);
     if (next) setOptions(emptyDeleteOptions());
+    else setConfirmText("");
   };
 
   const handleDelete = async () => {
@@ -2413,11 +2462,12 @@ function DeleteTaskDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <DeleteOptionFields idPrefix={task.id} options={options} onOptionsChange={setOptions} disabled={deleting} />
+        <TypeToConfirm id="delete-task-confirm" value={confirmText} onChange={setConfirmText} disabled={deleting} />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={deleting}>{t("Cancel")}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            disabled={deleting}
+            disabled={deleting || confirmText !== CONFIRM_WORD}
             onClick={(event) => {
               event.preventDefault();
               void handleDelete();
@@ -2527,6 +2577,7 @@ function BulkDeleteTasksDialog({
   const [deleting, setDeleting] = React.useState(false);
   const [done, setDone] = React.useState(0);
   const [options, setOptions] = React.useState<DeleteTaskOptions>(emptyDeleteOptions);
+  const [confirmText, setConfirmText] = React.useState("");
 
   const handleOpenChange = (next: boolean) => {
     if (deleting) return;
@@ -2534,6 +2585,8 @@ function BulkDeleteTasksDialog({
     if (next) {
       setOptions(emptyDeleteOptions());
       setDone(0);
+    } else {
+      setConfirmText("");
     }
   };
 
@@ -2573,11 +2626,12 @@ function BulkDeleteTasksDialog({
           {ids.length > 30 && <span className="self-center">{t("…{count} in total", { count: ids.length })}</span>}
         </div>
         <DeleteOptionFields idPrefix="bulk" options={options} onOptionsChange={setOptions} disabled={deleting} />
+        <TypeToConfirm id="bulk-delete-confirm" value={confirmText} onChange={setConfirmText} disabled={deleting} />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={deleting}>{t("Cancel")}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            disabled={deleting}
+            disabled={deleting || confirmText !== CONFIRM_WORD}
             onClick={(event) => {
               event.preventDefault();
               void handleDelete();

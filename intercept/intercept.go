@@ -99,6 +99,10 @@ type TargetScope struct {
 	Enabled        func() bool
 	WaitBound      time.Duration
 	Interceptor    *Interceptor
+	// AutoApprove, when set, is asked before raising an approval request for a
+	// target: a task with the auto-approve switch on stores the egress grant and
+	// the call passes without a human click. nil or false keeps the prompt.
+	AutoApprove func(ctx context.Context, t TargetRequest) (bool, error)
 
 	AssessmentIdentity config.AssessmentIdentity // operator-configured identity of this task only
 }

@@ -25,11 +25,13 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxTaskMetadataRequestSize)
 	var request struct {
-		Name                  *string `json:"name"`
-		Pinned                *bool   `json:"pinned"`
-		PlanQuietMode         *bool   `json:"plan_quiet_mode"`
-		TargetGate            *bool   `json:"target_gate"`
-		AgentScopeAutoApprove *bool   `json:"agent_scope_auto_approve"`
+		Name                  *string  `json:"name"`
+		Pinned                *bool    `json:"pinned"`
+		PlanQuietMode         *bool    `json:"plan_quiet_mode"`
+		TargetGate            *bool    `json:"target_gate"`
+		AgentScopeAutoApprove *bool    `json:"agent_scope_auto_approve"`
+		EgressAllowAll        *bool    `json:"egress_allow_all"`
+		BudgetEur             *float64 `json:"budget_eur"`
 	}
 	if err := decode(w, r, &request); err != nil {
 		var tooLarge *http.MaxBytesError
@@ -40,9 +42,15 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if request.Name == nil && request.Pinned == nil && request.PlanQuietMode == nil && request.TargetGate == nil && request.AgentScopeAutoApprove == nil {
-		writeErr(w, http.StatusBadRequest, "at least one of name, pinned, plan_quiet_mode, target_gate or agent_scope_auto_approve must be provided")
+	if request.Name == nil && request.Pinned == nil && request.PlanQuietMode == nil && request.TargetGate == nil && request.AgentScopeAutoApprove == nil && request.EgressAllowAll == nil && request.BudgetEur == nil {
+		writeErr(w, http.StatusBadRequest, "at least one of name, pinned, plan_quiet_mode, target_gate, agent_scope_auto_approve, egress_allow_all or budget_eur must be provided")
 		return
+	}
+	if request.BudgetEur != nil {
+		if *request.BudgetEur < 0 || *request.BudgetEur > 1_000_000 {
+			writeErr(w, http.StatusBadRequest, "budget_eur must be between 0 and 1,000,000 (0 = no cost budget)")
+			return
+		}
 	}
 	if request.Name != nil {
 		name := strings.TrimSpace(*request.Name)
@@ -56,7 +64,7 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		}
 		request.Name = &name
 	}
-	patch := db.TaskPatch{Name: request.Name, Pinned: request.Pinned, PlanQuietMode: request.PlanQuietMode, TargetGate: request.TargetGate, AgentScopeAutoApprove: request.AgentScopeAutoApprove}
+	patch := db.TaskPatch{Name: request.Name, Pinned: request.Pinned, PlanQuietMode: request.PlanQuietMode, TargetGate: request.TargetGate, AgentScopeAutoApprove: request.AgentScopeAutoApprove, EgressAllowAll: request.EgressAllowAll, BudgetEur: request.BudgetEur}
 	if patch.TargetGate != nil {
 		patch.ChangedBy = s.approver(r)
 		patch.ClientIP = clientIP(r, s.trustedProxies)

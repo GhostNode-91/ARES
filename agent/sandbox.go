@@ -54,6 +54,11 @@ type SandboxRunInfo struct {
 	TaskDir      string // panel host path for /app/data/tasks/<id>
 	ScopeDomains []string
 	ScopeCIDRs   []string
+	// AllowAllEgress mirrors tasks.egress_allow_all: the task's proxy accepts
+	// every public host and IP without a scope row.
+	AllowAllEgress bool
+	// DenyAllEgress blocks every egress target (global deny-all mode).
+	DenyAllEgress bool
 }
 
 type sandboxCtxKey struct{}
@@ -107,12 +112,14 @@ func ExecInSandbox(ctx context.Context, argv []string, workingDir string, timeou
 		return sandbox.ExecResponse{}, err
 	}
 	req := sandbox.ExecRequest{
-		Argv:         argv,
-		Workdir:      containerWorkdir(info.TaskDir, workingDir),
-		TimeoutMS:    timeoutMS,
-		Env:          sandbox.FilterPanelEnv(env),
-		ScopeDomains: info.ScopeDomains,
-		ScopeCIDRs:   info.ScopeCIDRs,
+		Argv:           argv,
+		Workdir:        containerWorkdir(info.TaskDir, workingDir),
+		TimeoutMS:      timeoutMS,
+		Env:            sandbox.FilterPanelEnv(env),
+		ScopeDomains:   info.ScopeDomains,
+		ScopeCIDRs:     info.ScopeCIDRs,
+		AllowAllEgress: info.AllowAllEgress,
+		DenyAllEgress:  info.DenyAllEgress,
 	}
 	resp, err := ex.Runner.Exec(ctx, info.TaskID, req)
 	// A run deadline or task cancellation says nothing about runner health.

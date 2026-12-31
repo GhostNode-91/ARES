@@ -36,6 +36,12 @@ var defaults = []string{
 	"www.cisa.gov",              // CISA KEV catalog
 	"first.org",                 // EPSS (first.org/epss)
 	"socradar.com",              // SOCRadar CVE
+	"rdap.org",                  // RDAP bootstrap (WHOIS over HTTPS)
+	"rdap.arin.net",             // ARIN RDAP
+	"rdap.db.ripe.net",          // RIPE NCC RDAP
+	"rdap.apnic.net",            // APNIC RDAP
+	"rdap.lacnic.net",           // LACNIC RDAP
+	"rdap.afrinic.net",          // AFRINIC RDAP
 }
 
 // envName overrides the list. It is read on every call, so a task picks up a

@@ -19,6 +19,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -27,9 +28,10 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { useCostCurrency } from "@/hooks/use-cost-currency";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
-import { formatTokens } from "@/lib/format";
+import { formatCost, formatTokens } from "@/lib/format";
 import { setVisibleInterval } from "@/lib/polling";
 import { taskAssetTypeLabel } from "@/lib/task-assets";
 import type {
@@ -103,6 +105,7 @@ function StatCard({
 }
 
 export function OverviewTab({ taskId }: { taskId: string }) {
+  const costCurrency = useCostCurrency();
   const [state, dispatch] = React.useReducer(overviewTabReducer, initialOverviewTabState);
   const { data, rerunning, modelTokens } = state;
   const { task, stats, intents, findings, coverage } = data;
@@ -113,6 +116,37 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   // The task's switch that turns the agent's own scope additions into approved
   // scope. undefined until the scope read returns, so the switch never guesses.
   const [scopeAutoApprove, setScopeAutoApprove] = React.useState<boolean | undefined>(undefined);
+  // The task's egress allow-all switch: the sandbox proxy accepts every public
+  // host and IP without a scope row. undefined until the scope read returns.
+  const [egressAllowAll, setEgressAllowAll] = React.useState<boolean | undefined>(undefined);
+  // Per-task cost budget (EUR) editor state.
+  const [budgetInput, setBudgetInput] = React.useState("");
+  const [savingBudget, setSavingBudget] = React.useState(false);
+  React.useEffect(() => {
+    setBudgetInput(task?.budget_eur && task.budget_eur > 0 ? String(task.budget_eur) : "");
+  }, [task?.budget_eur]);
+
+  const saveBudget = async () => {
+    const raw = budgetInput.trim();
+    const value = raw === "" ? 0 : Number(raw);
+    if (!Number.isFinite(value) || value < 0) {
+      toast.error(t("Enter a positive amount (0 = no limit)"));
+      return;
+    }
+    setSavingBudget(true);
+    try {
+      await api.setTaskBudget(taskId, value);
+      toast.success(
+        value > 0
+          ? t("Cost budget set to {amount}", { amount: formatCost(value, costCurrency) })
+          : t("Cost budget removed"),
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingBudget(false);
+    }
+  };
   // Goal management: goal list + add form + inline edit state.
   const { items: goals } = state.goals;
   const { pending: goalBusy, error: goalErr } = state.requests.goals;
@@ -138,6 +172,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       const resp = await api.taskScope(taskId);
       dispatch({ type: "scopeLoaded", rows: resp.scope });
       setScopeAutoApprove(typeof resp.agent_scope_auto_approve === "boolean" ? resp.agent_scope_auto_approve : undefined);
+      setEgressAllowAll(typeof resp.egress_allow_all === "boolean" ? resp.egress_allow_all : undefined);
     } catch {
       // Ignore: without an asset store the endpoint 503s and the scope card stays empty
     }
@@ -282,6 +317,18 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     dispatch({ type: "request/started", key: "scope" });
     try {
       await api.setTaskAgentScopeAutoApprove(taskId, next);
+      await loadScope();
+    } catch (e) {
+      dispatch({ type: "request/failed", key: "scope", error: e instanceof Error ? e.message : t("Failed to save") });
+    } finally {
+      dispatch({ type: "request/finished", key: "scope" });
+    }
+  };
+
+  const toggleEgressAllowAll = async (next: boolean) => {
+    dispatch({ type: "request/started", key: "scope" });
+    try {
+      await api.setTaskEgressAllowAll(taskId, next);
       await loadScope();
     } catch (e) {
       dispatch({ type: "request/failed", key: "scope", error: e instanceof Error ? e.message : t("Failed to save") });
@@ -438,9 +485,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       acc.cacheRead += m.cache_read_tokens;
       acc.cacheWrite += m.cache_write_tokens;
       acc.calls += m.calls;
+      acc.cost += m.cost_eur ?? 0;
+      acc.hasCost = acc.hasCost || typeof m.cost_eur === "number";
+      acc.unpriced += m.unpriced_calls ?? 0;
       return acc;
     },
-    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 },
+    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, cost: 0, hasCost: false, unpriced: 0 },
   );
 
   return (
@@ -821,6 +871,18 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     {cacheHitRate(tokenTotals.cacheRead, tokenTotals.input)}
                   </span>
                 </span>
+                {tokenTotals.hasCost && (
+                  <span className="tabular-nums">
+                    <span className="text-muted-foreground">{t("Cost")} </span>
+                    <span className="font-semibold">{formatCost(tokenTotals.cost, costCurrency)}</span>
+                    {tokenTotals.unpriced > 0 && (
+                      <span className="text-muted-foreground text-xs">
+                        {" "}
+                        {t("({count} unpriced calls)", { count: tokenTotals.unpriced })}
+                      </span>
+                    )}
+                  </span>
+                )}
               </div>
               {/* Per-model detail table */}
               <div className="overflow-x-auto">
@@ -832,7 +894,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       <th className="py-1.5 pr-3 text-right font-medium">{t("Input")}</th>
                       <th className="py-1.5 pr-3 text-right font-medium">{t("Output")}</th>
                       <th className="py-1.5 pr-3 text-right font-medium">{t("Cache read")}</th>
-                      <th className="py-1.5 text-right font-medium">{t("Hit rate")}</th>
+                      <th className="py-1.5 pr-3 text-right font-medium">{t("Hit rate")}</th>
+                      <th className="py-1.5 text-right font-medium">{t("Cost")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -845,8 +908,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                         <td className="py-1.5 pr-3 text-right tabular-nums">{formatTokens(m.input_tokens)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{formatTokens(m.output_tokens)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{formatTokens(m.cache_read_tokens)}</td>
-                        <td className="py-1.5 text-right tabular-nums text-emerald-500">
+                        <td className="py-1.5 pr-3 text-right tabular-nums text-emerald-500">
                           {cacheHitRate(m.cache_read_tokens, m.input_tokens)}
+                        </td>
+                        <td className="py-1.5 text-right tabular-nums" title={(m.unpriced_calls ?? 0) > 0 ? t("{count} calls have no price on their profile", { count: m.unpriced_calls ?? 0 }) : undefined}>
+                          {formatCost(m.cost_eur, costCurrency)}
+                          {(m.unpriced_calls ?? 0) > 0 && <span className="text-muted-foreground">*</span>}
                         </td>
                       </tr>
                     ))}
@@ -891,6 +958,23 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             <span className="text-muted-foreground text-xs">
               {t(
                 "On: the hosts the agent names and the hosts its tools discover are approved at once, and the sandbox can reach them. Off: they stay coverage-only until you approve them.",
+              )}
+            </span>
+          </div>
+          {/* Egress allow-all: the sandbox proxy accepts every public target. */}
+          <div className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-2 text-sm">
+            <Switch
+              id={`task-egress-allow-all-${taskId}`}
+              checked={egressAllowAll === true}
+              disabled={scopeBusy || egressAllowAll === undefined}
+              onCheckedChange={(checked) => void toggleEgressAllowAll(checked)}
+            />
+            <label htmlFor={`task-egress-allow-all-${taskId}`} className="cursor-pointer font-medium">
+              {t("Allow all egress")}
+            </label>
+            <span className="text-muted-foreground text-xs">
+              {t(
+                "On: the sandbox proxy accepts every public host and IP without a scope row, and the planner is told so. Private, loopback and metadata addresses stay blocked.",
               )}
             </span>
           </div>
@@ -1041,6 +1125,34 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               </div>
             </div>
           ) : null}
+          <div>
+            <div className="text-xs text-muted-foreground">{t("Cost budget ({currency})", { currency: costCurrency })}</div>
+            <div className="mt-1 flex items-center gap-1">
+              <Input
+                type="number"
+                min={0}
+                step="0.5"
+                placeholder={t("No limit")}
+                value={budgetInput}
+                onChange={(e) => setBudgetInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void saveBudget();
+                }}
+                className="h-7 w-24"
+                disabled={savingBudget}
+              />
+              <Button size="sm" variant="outline" onClick={() => void saveBudget()} disabled={savingBudget}>
+                {savingBudget ? t("Saving…") : t("Save")}
+              </Button>
+            </div>
+            <div className="mt-1 text-muted-foreground text-xs">
+              {task?.budget_eur && task.budget_eur > 0
+                ? (task.cost_eur ?? 0) >= task.budget_eur
+                  ? t("Cost budget reached — automatic wrap-up")
+                  : t("Automatic wrap-up at {amount}", { amount: formatCost(task.budget_eur, costCurrency) })
+                : t("No cost limit")}
+            </div>
+          </div>
         </CardContent>
       </Card>
 

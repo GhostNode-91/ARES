@@ -212,6 +212,41 @@ func (s *AssetStore) AgentScopeAutoApprove(taskID int64) (bool, error) {
 	return on, nil
 }
 
+// AutoApproveTarget records the egress grant for one target the target gate
+// raised, only while the task's agent_scope_auto_approve switch is on. The row
+// is precise: the exact host named (domain) or the exact IP / CIDR, stored
+// approved with source 'auto'. It reports whether the target is now approved.
+// When the switch is off nothing is written and the gate keeps asking.
+func (s *AssetStore) AutoApproveTarget(taskID int64, kind, host string, port int) (bool, error) {
+	if taskID <= 0 {
+		return false, nil
+	}
+	on, _ := s.AgentScopeAutoApprove(taskID)
+	if !on {
+		return false, nil
+	}
+	var scopeKind, value string
+	switch kind {
+	case "domain":
+		scopeKind, value = "subdomain", host
+	case "ip":
+		scopeKind, value = "ip", host
+	case "cidr":
+		scopeKind, value = "cidr", host
+	default:
+		return false, nil
+	}
+	if _, err := s.addScopeInternal(taskID, scopeKind, value, "auto-approved target-gate request", "auto", true); err != nil {
+		return false, err
+	}
+	// Close the approval card that was raised for this same target, if one is
+	// still open: the target is approved now, and an old open card would keep
+	// the task looking blocked on an approval.
+	_, _ = s.db.Exec(`UPDATE intercept_pending SET status='allowed', decided_at=NOW(), decided_by='system'
+WHERE task_id=$1 AND status='pending' AND (target_key=$2 OR target_key LIKE $3)`, strconv.FormatInt(taskID, 10), TargetKey(host, port), strings.ToLower(host)+":%")
+	return true, nil
+}
+
 // AddAgentTaskScope records a scope row the agent asked for (add_task_scope).
 // The task's agent_scope_auto_approve switch carries the operator's standing
 // consent for this task: when it is on, the row is stored approved, so the sandbox

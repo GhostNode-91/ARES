@@ -26,6 +26,27 @@ export function formatTokens(n: number): string {
   return String(n);
 }
 
+export type CostCurrency = "USD" | "EUR" | "CNY";
+
+const COST_SYMBOLS: Record<CostCurrency, string> = { USD: "$", EUR: "€", CNY: "¥" };
+
+/** Cost in the selected currency, e.g. $4.75, €4.75, ¥34.20. */
+export function formatCost(
+  value: number | null | undefined,
+  currency: CostCurrency = "USD",
+  { empty = "—" }: { empty?: string } = {},
+): string {
+  if (value == null || !Number.isFinite(value)) return empty;
+  const symbol = COST_SYMBOLS[currency] ?? "$";
+  if (value !== 0 && Math.abs(value) < 0.01) return `${symbol}${value.toFixed(4)}`;
+  return `${symbol}${value.toFixed(2)}`;
+}
+
+/** Cost in EUR (kept for existing call sites). */
+export function formatCostEur(value: number | null | undefined, { empty = "—" }: { empty?: string } = {}): string {
+  return formatCost(value, "EUR", { empty });
+}
+
 /** Elapsed time from milliseconds: 42s, 3m05s, 2h07m. */
 export function formatDurationMs(ms: number): string {
   const s = Math.floor(ms / 1000);
@@ -34,6 +55,46 @@ export function formatDurationMs(ms: number): string {
   if (m < 60) return `${m}m${String(s % 60).padStart(2, "0")}s`;
   const h = Math.floor(m / 60);
   return `${h}h${String(m % 60).padStart(2, "0")}m`;
+}
+
+/** Run duration from seconds: 42s, 3m05s, 2h07m, 1d 3h. */
+export function formatDurationSeconds(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return "—";
+  const total = Math.floor(sec);
+  const d = Math.floor(total / 86400);
+  const h = Math.floor((total % 86400) / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
+}
+
+/**
+ * Task run duration in seconds. Uses first_run_at when the task really started
+ * (not created_at), now while running, completed_at when finished, else the
+ * last activity. 0 when it never ran.
+ */
+export function taskDurationSeconds(
+  task: {
+    created_unix?: number;
+    first_run_unix?: number;
+    completed_unix?: number;
+    last_activity_unix?: number;
+    status?: string;
+  },
+  nowSec: number,
+): number {
+  const start = task.first_run_unix && task.first_run_unix > 0 ? task.first_run_unix : (task.created_unix ?? 0);
+  if (!start) return 0;
+  const end =
+    task.status === "running"
+      ? nowSec
+      : task.completed_unix && task.completed_unix > 0
+        ? task.completed_unix
+        : (task.last_activity_unix ?? 0);
+  return end > start ? end - start : 0;
 }
 
 /**

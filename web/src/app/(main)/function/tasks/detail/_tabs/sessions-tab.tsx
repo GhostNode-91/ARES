@@ -51,10 +51,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSideQuestions } from "@/hooks/use-side-questions";
+import { useCostCurrency } from "@/hooks/use-cost-currency";
 import { intlLocale, t } from "@/i18n";
 import { api, openSSE } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
-import { formatBytes, formatDurationMs, formatTokens } from "@/lib/format";
+import { formatBytes, formatCost, formatDurationMs, formatTokens } from "@/lib/format";
 import { MOCK } from "@/lib/mock/enabled";
 import { setVisibleInterval } from "@/lib/polling";
 import { isBtwCommand } from "@/lib/side-questions";
@@ -453,11 +454,16 @@ export function SessionsTab({
   taskId,
   taskPaused = false,
   pendingIntercepts,
+  taskCost,
+  taskBudget,
 }: {
   taskId: string;
   taskPaused?: boolean;
   pendingIntercepts: InterceptPendingSummary["agents"];
+  taskCost?: number | null;
+  taskBudget?: number;
 }) {
+  const costCurrency = useCostCurrency();
   const approvalFocus = useApprovalFocus({ taskId });
   const [state, dispatch] = React.useReducer(sessionsTabReducer, MAIN_ID, initSessionsTabState);
   const { store } = state;
@@ -1510,6 +1516,21 @@ export function SessionsTab({
                       cache={taskTokens.cache_read_tokens}
                       output={taskTokens.output_tokens}
                     />
+                    {typeof taskCost === "number" && (
+                      <>
+                        <span>·</span>
+                        <span
+                          className={
+                            taskBudget && taskBudget > 0 && taskCost >= taskBudget
+                              ? "font-medium text-destructive"
+                              : "font-medium text-foreground"
+                          }
+                        >
+                          {formatCost(taskCost, costCurrency)}
+                          {taskBudget && taskBudget > 0 ? ` / ${formatCost(taskBudget, costCurrency)}` : ""}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </TooltipTrigger>
                 <TooltipContent>

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { t } from "@/i18n";
+import { APP_CONFIG } from "@/config/app-config";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
 
@@ -82,6 +83,7 @@ export default function SetupPage() {
             </picture>
           </div>
         </div>
+        <p className="mt-10 max-w-xs text-balance font-medium text-muted-foreground text-sm italic">{APP_CONFIG.slogan}</p>
       </div>
 
       {/* Right panel */}

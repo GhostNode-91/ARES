@@ -79,6 +79,15 @@ func (s dbTargetStore) EgressGrants(scope db.TargetScopeRef) ([]db.ScopeEgress, 
 		if err != nil {
 			return nil, err
 		}
+		// The task's egress allow-all switch opens the same public targets the
+		// sandbox proxy now accepts: the gate must not ask for an approval the
+		// proxy would not need either. Private and metadata addresses stay the
+		// proxy's denial.
+		if allowAll, err := s.d.TaskEgressAllowAll(scope.TaskID); err != nil {
+			return nil, err
+		} else if allowAll && s.d.EgressMode() != db.EgressModeDenyAll {
+			grants = append(grants, db.ScopeEgress{Kind: "allow_all"})
+		}
 	}
 	// The public vulnerability databases the sandbox allowlist accepts without
 	// an operator decision (researchsources) must not open a gate prompt either:
@@ -317,6 +326,20 @@ func (c *targetCheck) run(targets []Target) ([]TargetRequest, TargetResult) {
 		}
 		req := TargetRequest{Host: ct.Host, Port: ct.Port, Kind: ct.Kind, ResolvedIPs: ct.ips,
 			Resolver: ct.resolver, ResolvedAt: ct.resolvedAt, Reason: "no_pin", ExemptVoid: ct.exemptVoid}
+		// A task with the auto-approve switch on does not wait for a human: the
+		// gate stores the precise egress grant (approved) and lets the call pass.
+		// The sandbox proxy picks the row up at the next tool call. Block rules,
+		// exemptions, resolve failures and IP literals were already checked above.
+		if c.scope.AutoApprove != nil {
+			if ok, err := c.scope.AutoApprove(c.ctx, req); err == nil && ok {
+				ct.cover = coverScope
+				if nameOnly {
+					ct.cover = coverNameOnly
+				}
+				uses = append(uses, func() { c.autoApprovedUsed(ct) })
+				continue
+			}
+		}
 		if len(pins) > 0 {
 			// The request is raised on the key of the pin that exists (the one on
 			// the exact port when both exist), so that an approval extends that pin.
@@ -425,6 +448,11 @@ func scopeGrantCover(grants []db.ScopeEgress, ct *checkedTarget) bool {
 	if len(grants) == 0 {
 		return false
 	}
+	for _, g := range grants {
+		if g.Kind == "allow_all" {
+			return true
+		}
+	}
 	inCIDR := func(v string, addr netip.Addr) bool {
 		if pfx, err := netip.ParsePrefix(v); err == nil {
 			return pfx.Contains(addr)
@@ -502,6 +530,16 @@ func canonicalGrantDigest(grants []db.ScopeEgress) string {
 // system-decided allowed row like the pin and exemption paths do. The key and
 // the logged config digest carry the grant-set digest, so a use re-audits when
 // the operator changes the grants.
+// autoApprovedUsed logs the first call of this process that passed because the
+// task's auto-approve switch stored the grant without a human click.
+func (c *targetCheck) autoApprovedUsed(ct *checkedTarget) {
+	key := "auto|" + c.scope.scopeName() + "|" + db.TargetKey(ct.Host, ct.Port)
+	if _, seen := c.i.firstUse.LoadOrStore(key, true); seen {
+		return
+	}
+	c.log("allowed", fmt.Sprintf("Target %s was auto-approved by the task's scope auto-approve switch for %s.", ct.Target, c.scope.scopeName()), "", ct.audit("auto_approved"))
+}
+
 func (c *targetCheck) scopeGrantUsed(ct *checkedTarget, digest string) {
 	key := "scope|" + c.scope.scopeName() + "|" + db.TargetKey(ct.Host, ct.Port) + "|" + digest
 	if _, seen := c.i.firstUse.LoadOrStore(key, true); seen {

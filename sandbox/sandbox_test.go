@@ -299,6 +299,52 @@ func TestEgressPolicyAndProxyAllowDenyAndDNSPinning(t *testing.T) {
 	}
 }
 
+func TestEgressProxyDialFailureIs502Not403(t *testing.T) {
+	logger := NewEgressLogger("task-502", filepath.Join(t.TempDir(), "egress.jsonl"), io.Discard)
+	defer logger.Close()
+	pol, err := NewEgressPolicy("task-502", nil, []string{"127.0.0.1/32"}, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pol.Dialer = func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("i/o timeout")
+	}
+	ep := NewEgressProxy(pol)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() { _ = ep.httpServer.Serve(ln) }()
+
+	proxyURL, _ := url.Parse("http://" + ln.Addr().String())
+	cl := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
+
+	// Allowed by scope, but the upstream dial fails: must be 502, not a 403 scope denial.
+	resp, err := cl.Get("http://127.0.0.1:9/")
+	if err != nil {
+		t.Fatalf("dial-failure request err: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("dial failure status = %d (%s), want 502", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	if !strings.Contains(string(body), "upstream connect failed") {
+		t.Fatalf("dial failure body = %q, want an upstream message", body)
+	}
+
+	// Out-of-scope target stays 403.
+	resp2, err := cl.Get("http://169.254.169.254/latest/meta-data/")
+	if err != nil {
+		t.Fatalf("denied request err: %v", err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusForbidden {
+		t.Fatalf("out-of-scope status = %d, want 403", resp2.StatusCode)
+	}
+}
+
 func TestDemuxDockerStreamCapsAt1MiB(t *testing.T) {
 	var raw bytes.Buffer
 	writeFrame := func(stream byte, data []byte) {

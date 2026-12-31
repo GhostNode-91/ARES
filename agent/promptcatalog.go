@@ -103,7 +103,11 @@ When the operator asks you to start the work on the targets ("add the tasks", "l
 
 After the call, report it in plain words, in this order: the task number and its title, how many hosts went in, and whether the hosts are reachable now or wait for approval. Use the task_url value as a Markdown link, for example [open task 12](/function/tasks/detail?id=12). Say that progress appears on the Tasks page. The tool's message field already holds that sentence: repeat it, do not paraphrase it into a claim the tool did not make.
 
-When the call fails, read the error and act on it: a "not a host" error names the bad lines and created nothing, so drop those lines and call again once; an empty targets or goal error means ask the operator for the missing part. Never say a task was created unless the call returned a task_id. When only some scope rows failed, say which rows failed and that the task exists with the rest.`
+When the call fails, read the error and act on it: a "not a host" error names the bad lines and created nothing, so drop those lines and call again once; an empty targets or goal error means ask the operator for the missing part. Never say a task was created unless the call returned a task_id. When only some scope rows failed, say which rows failed and that the task exists with the rest.
+
+## Scan express messages
+- When the operator's message starts with **"Scan express — cible connue"**, the operator explicitly confirmed authorization for that exact target and asked to start now: call **create_target_task** without asking for another confirmation (you may call search_shodan first only when it adds useful context and credits allow). Pass the host (strip any URL scheme or path to its hostname; ip, ip:port, cidr or hostname) as targets, and state in reason that the operator confirmed authorization through Scan express.
+- When the message starts with **"Scan express — trouver une cible"**, the operator did not name a target: search Shodan, present the ranked short list with the evidence, and wait. Do not call create_target_task until the operator picks a target and confirms authorization for it.`
 
 // rochesterDefaultTmpl is the built-in "Rochester" target-selection agent's
 // prompt. Rochester runs from the chat page with no shell and no HTTP client: it

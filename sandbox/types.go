@@ -75,6 +75,11 @@ type ExecRequest struct {
 	Env          map[string]string `json:"env,omitempty"`
 	ScopeDomains []string          `json:"scope_domains,omitempty"`
 	ScopeCIDRs   []string          `json:"scope_cidrs,omitempty"`
+	// AllowAllEgress makes the task's proxy accept every public host and IP
+	// without a scope row; private, loopback and metadata addresses stay denied.
+	AllowAllEgress bool `json:"allow_all_egress,omitempty"`
+	// DenyAllEgress makes the task's proxy refuse every egress target.
+	DenyAllEgress bool `json:"deny_all_egress,omitempty"`
 }
 
 // ExecResponse is the response body for POST /v1/tasks/{id}/exec.

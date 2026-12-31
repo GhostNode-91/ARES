@@ -16,14 +16,16 @@ import {
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
+import { ScanExpressDialog } from "@/components/scan-express-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Progress } from "@/components/ui/progress";
+import { useCostCurrency } from "@/hooks/use-cost-currency";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import { formatTokens } from "@/lib/format";
+import { formatCost, formatTokens } from "@/lib/format";
 import { setVisibleInterval } from "@/lib/polling";
 import type {
   Activity,
@@ -128,6 +130,7 @@ function SectionTitle({
 // ── page ─────────────────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
+  const costCurrency = useCostCurrency();
   // The sidebar's company switcher narrows the finding-derived panels to that
   // company (server-side `company` filter). Undefined means all companies.
   const company = useActiveCompany();
@@ -495,11 +498,12 @@ export default function DashboardPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 pb-6">
       {/* ── Header ── */}
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">{t("Overview")}</h1>
           <p className="text-xs text-muted-foreground">{t("System-wide status · live refresh")}</p>
         </div>
+        <ScanExpressDialog />
       </div>
 
       {/* ── Row 1: 5 stat cards ── */}
@@ -584,8 +588,21 @@ export default function DashboardPage() {
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
               <ZapIcon className="size-3" /> {t("Token usage")}
             </div>
-            <div className="text-2xl font-semibold tabular-nums">
-              {formatTokens(displayedTokens.input + displayedTokens.output) || "—"}
+            <div
+              className="flex items-baseline justify-between gap-2"
+              title={
+                (usageStats?.total_cost_unpriced_calls ?? 0) > 0
+                  ? t("{count} calls could not be priced", { count: usageStats?.total_cost_unpriced_calls ?? 0 })
+                  : t("Total spend across all tasks and chats")
+              }
+            >
+              <span className="text-2xl font-semibold tabular-nums">
+                {formatTokens(displayedTokens.input + displayedTokens.output) || "—"}
+              </span>
+              <span className="font-semibold text-amber-500 text-sm tabular-nums">
+                {formatCost(usageStats?.total_cost_eur, costCurrency)}
+                {(usageStats?.total_cost_unpriced_calls ?? 0) > 0 && <span className="text-muted-foreground">*</span>}
+              </span>
             </div>
           </CardHeader>
           <CardContent className="text-[10px] text-muted-foreground">

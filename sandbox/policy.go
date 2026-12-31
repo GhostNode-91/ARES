@@ -123,6 +123,11 @@ func (l *EgressLogger) Log(e EgressLogEntry) {
 	}
 }
 
+// ErrUpstreamUnreachable marks a dial that the scope allowed but that failed
+// at the TCP level (timeout, refused, unreachable network). The policy is not
+// the cause: proxies must not report it as a 403 scope denial.
+var ErrUpstreamUnreachable = errors.New("upstream connect failed (allowed by scope; target unreachable from the sandbox network)")
+
 // EgressPolicy enforces per-task domain/CIDR allowlists with DNS pinning.
 
 // egressScopeHint makes sandbox egress denials non-silent regarding target-gate approvals.
@@ -135,6 +140,18 @@ type EgressPolicy struct {
 	Resolver func(ctx context.Context, host string) ([]netip.Addr, error)
 	Dialer   func(ctx context.Context, network, addr string) (net.Conn, error)
 	Logger   *EgressLogger
+	// AllowAll (tasks.egress_allow_all) accepts every public host and IP
+	// without a scope row; private, loopback and metadata addresses stay denied.
+	AllowAll bool
+	// DenyAll blocks every egress target, including scope rows and the packaged
+	// research sources. It is the strictest global sandbox egress mode.
+	DenyAll bool
+
+	// scopeIPs caches the addresses the allowlisted domain names resolve to,
+	// so a literal IP target can be matched to its in-scope host name.
+	scopeIPMu  sync.Mutex
+	scopeIPs   map[netip.Addr]bool
+	scopeIPsAt time.Time
 }
 
 // NewEgressPolicy parses comma-separated domain suffixes and IP/CIDR entries.
@@ -198,6 +215,12 @@ func (p *EgressPolicy) domainAllowed(host string) bool {
 	if h == "" {
 		return false
 	}
+	if p.DenyAll {
+		return false
+	}
+	if p.AllowAll {
+		return true
+	}
 	for _, suffix := range p.Domains {
 		if h == suffix || strings.HasSuffix(h, "."+suffix) {
 			return true
@@ -214,6 +237,58 @@ func (p *EgressPolicy) ipInScopeCIDR(addr netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// scopeDomainIPs returns the public addresses the allowlisted domain names
+// resolve to, cached for one minute. A literal IP that one of those names
+// resolves to is the same host the scope already names: the operator who
+// scoped a host name does not have to add its IP as a separate CIDR row.
+func (p *EgressPolicy) scopeDomainIPs(ctx context.Context) map[netip.Addr]bool {
+	p.scopeIPMu.Lock()
+	defer p.scopeIPMu.Unlock()
+	if p.scopeIPs != nil && time.Since(p.scopeIPsAt) < time.Minute {
+		return p.scopeIPs
+	}
+	out := map[netip.Addr]bool{}
+	names := p.Domains
+	if len(names) > 64 {
+		names = names[:64]
+	}
+	for _, d := range names {
+		qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		addrs, err := p.resolve(qctx, d)
+		cancel()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			a = a.Unmap()
+			if !isDefaultDeniedAddr(a) {
+				out[a] = true
+			}
+		}
+	}
+	p.scopeIPs, p.scopeIPsAt = out, time.Now()
+	return out
+}
+
+// literalIPAllowed reports whether a literal IP target is in the task scope:
+// inside an approved scope CIDR, or a public address an in-scope domain name
+// resolves to.
+func (p *EgressPolicy) literalIPAllowed(ctx context.Context, addr netip.Addr) bool {
+	if p.DenyAll {
+		return false
+	}
+	if p.ipInScopeCIDR(addr) {
+		return true
+	}
+	if isDefaultDeniedAddr(addr) {
+		return false
+	}
+	if p.AllowAll {
+		return true
+	}
+	return p.scopeDomainIPs(ctx)[addr]
 }
 
 func isDefaultDeniedAddr(addr netip.Addr) bool {
@@ -268,10 +343,11 @@ func (p *EgressPolicy) ResolveAndCheck(ctx context.Context, host string) (netip.
 		return netip.Addr{}, errors.New("egress denied: empty host")
 	}
 
-	// Literal IP target: allowed ONLY if explicitly in ARTEX_SCOPE_CIDRS.
+	// Literal IP target: allowed if inside ARTEX_SCOPE_CIDRS, or if an
+	// in-scope domain name resolves to it (the same host, named by its IP).
 	if addr, err := netip.ParseAddr(h); err == nil {
 		addr = addr.Unmap()
-		if !p.ipInScopeCIDR(addr) {
+		if !p.literalIPAllowed(ctx, addr) {
 			return addr, fmt.Errorf("egress denied: IP %s is not in task scope CIDRs%s", addr, egressScopeHint)
 		}
 		return addr, nil
@@ -323,7 +399,7 @@ func (p *EgressPolicy) DialPinned(ctx context.Context, host string, port int, pr
 	conn, err := dialFn(ctx, "tcp", target)
 	if err != nil {
 		p.logDecision(host, port, addr.String(), protocol, "error", 0)
-		return nil, addr, err
+		return nil, addr, fmt.Errorf("%w: %s: %v", ErrUpstreamUnreachable, target, err)
 	}
 	return conn, addr, nil
 }
@@ -344,7 +420,8 @@ func (p *EgressPolicy) logDecision(host string, port int, ip, protocol, decision
 
 // CheckURL validates a navigation/fetch URL against the task scope allowlist.
 // Only http/https/ws/wss schemes are permitted. Literal IPs must match
-// ScopeCIDRs (blocking IMDS, loopback, RFC1918, and arbitrary non-scope IPs).
+// ScopeCIDRs or be a public address an in-scope domain name resolves to
+// (blocking IMDS, loopback, RFC1918, and arbitrary non-scope IPs).
 // Domains must match ScopeDomains and must resolve, and every resolved address
 // must be allowed: a lookup error or an empty answer is a denial, and so is a
 // name answering a public address next to a private/IMDS one. A public IPv6
@@ -372,10 +449,11 @@ func (p *EgressPolicy) CheckURL(ctx context.Context, rawURL string) error {
 	if host == "" {
 		return fmt.Errorf("egress denied: URL %q has no host", rawURL)
 	}
-	// Literal IP target: allowed ONLY if explicitly in ScopeCIDRs.
+	// Literal IP target: allowed if inside ScopeCIDRs, or if an in-scope
+	// domain name resolves to it.
 	if addr, err := netip.ParseAddr(host); err == nil {
 		addr = addr.Unmap()
-		if !p.ipInScopeCIDR(addr) {
+		if !p.literalIPAllowed(ctx, addr) {
 			return fmt.Errorf("egress denied: IP %s is not in task scope CIDRs%s", addr, egressScopeHint)
 		}
 		return nil

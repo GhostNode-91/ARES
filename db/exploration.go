@@ -1647,6 +1647,7 @@ type FindingSeverityCounts struct{ Critical, High, Medium, Low int }
 // TaskListMetrics contains the aggregates rendered in task lists.
 type TaskListMetrics struct {
 	Tokens         TokenUsage
+	CostEur        *float64 // priced LLM spend from llm_usage (nil = no priced profile)
 	LastActivity   int64
 	Goals          GoalCounts
 	RunningIntents int                   // number of rows with kind='intent' and state='running', i.e. the number of running Workers
@@ -1660,7 +1661,7 @@ type TaskListMetrics struct {
 // idx_act_latest (exploration_id, created_at DESC) serves the LIMIT 1; ordering
 // by the output alias would sort every activity row of the task.
 const taskListMetricsQuery = `
-		SELECT task.exploration_id,
+		SELECT task.id::text, task.exploration_id,
 		       COALESCE(token_metrics.input_tokens,0),
 		       COALESCE(token_metrics.output_tokens,0),
 		       COALESCE(token_metrics.cache_read_tokens,0),
@@ -1711,10 +1712,12 @@ const taskListMetricsQuery = `
 		WHERE task.deleted_at IS NULL`
 
 // scanTaskListMetrics reads one row of taskListMetricsQuery.
-func scanTaskListMetrics(row interface{ Scan(...any) error }) (int64, TaskListMetrics, error) {
+func scanTaskListMetrics(row interface{ Scan(...any) error }) (string, int64, TaskListMetrics, error) {
+	var taskID string
 	var explorationID int64
 	var metrics TaskListMetrics
 	err := row.Scan(
+		&taskID,
 		&explorationID,
 		&metrics.Tokens.InputTokens,
 		&metrics.Tokens.OutputTokens,
@@ -1729,7 +1732,7 @@ func scanTaskListMetrics(row interface{ Scan(...any) error }) (int64, TaskListMe
 		&metrics.Findings.Medium,
 		&metrics.Findings.Low,
 	)
-	return explorationID, metrics, err
+	return taskID, explorationID, metrics, err
 }
 
 // TaskListMetricsAll returns list aggregates for every live task in one query.
@@ -1740,25 +1743,55 @@ func (d *DB) TaskListMetricsAll() (map[int64]TaskListMetrics, error) {
 	}
 	defer rows.Close()
 	out := map[int64]TaskListMetrics{}
+	byTask := map[int64]string{}
 	for rows.Next() {
-		explorationID, metrics, err := scanTaskListMetrics(rows)
+		taskID, explorationID, metrics, err := scanTaskListMetrics(rows)
 		if err != nil {
 			return nil, err
 		}
 		out[explorationID] = metrics
+		byTask[explorationID] = taskID
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	costs, err := d.taskUsageCosts("")
+	if err != nil {
+		return nil, err
+	}
+	for expID, taskID := range byTask {
+		if c, ok := costs[taskID]; ok && c.Priced > 0 {
+			v := c.Cost
+			m := out[expID]
+			m.CostEur = &v
+			out[expID] = m
+		}
+	}
+	return out, nil
 }
 
 // TaskListMetrics returns the same aggregates for the one live task of
 // exploration expID, with the same laterals as TaskListMetricsAll. A missing or
 // deleted task gives zero metrics, as a missing key of TaskListMetricsAll does.
 func (d *DB) TaskListMetrics(expID int64) (TaskListMetrics, error) {
-	_, metrics, err := scanTaskListMetrics(d.QueryRow(taskListMetricsQuery+` AND task.exploration_id=$1`, expID))
+	taskID, _, metrics, err := scanTaskListMetrics(d.QueryRow(taskListMetricsQuery+` AND task.exploration_id=$1`, expID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return TaskListMetrics{}, nil
 	}
-	return metrics, err
+	if err != nil {
+		return TaskListMetrics{}, err
+	}
+	if taskID != "" {
+		costs, err := d.taskUsageCosts(` AND u.task_id = $1`, taskID)
+		if err != nil {
+			return TaskListMetrics{}, err
+		}
+		if c, ok := costs[taskID]; ok && c.Priced > 0 {
+			v := c.Cost
+			metrics.CostEur = &v
+		}
+	}
+	return metrics, nil
 }
 
 // GoalCountsAll returns goal totals (total / met) per exploration id, one query
