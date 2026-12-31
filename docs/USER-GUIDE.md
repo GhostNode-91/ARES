@@ -128,7 +128,61 @@ appear in **Workspace**. Container path: `/app/data/<dir>`; host path:
 - Only test targets you own or have written permission to test; stay inside the
   agreed scope and time window.
 
-## 8. Migrations and settings added
+## 8. Technical changes and optimizations
+
+### Cost per task (the core optimization)
+
+- **Source of truth**: the always-on `llm_usage` ledger (one row per LLM call,
+  tasks and chats). No recording toggle is needed.
+- **Pricing order**: the LLM profile's configured prices (`price_input_per_m`,
+  `price_output_per_m`, `price_cache_read_per_m`, `price_cache_write_per_m`)
+  win; when a profile was renamed/deleted or has no price, ARES falls back to
+  the reference model table in `db/model_prices.go` (mirrors
+  `web/src/lib/model-prices.ts`: DeepSeek Flash / Fast / Abliterated, GLM, Kimi,
+  Qwen). Input tokens already include cache buckets, so fresh input subtracts
+  cache read/write before pricing.
+- **Methods**: `TaskCostEur(taskID)`, `TokenByModel(taskID)` (now with
+  `cost_eur` + `unpriced_calls`), `TotalCostEur()` for the Dashboard, and the
+  task-list metrics; the old SQL cost lateral was replaced by Go-side pricing
+  so the fallback works for historical rows too.
+- **Engine budget enforcement**: `server/engine_budget.go` checks the task cost
+  against `tasks.budget_eur` with a short TTL cache (`costCache`, 3 s) to avoid
+  querying the DB on every worker claim; when reached, `BeginWrapup()` runs the
+  settle sequence exactly once and stops dispatching. `budgetFor` creates an
+  unlimited-ledger when only a cost budget is configured, and nil ledgers are no
+  longer cached (so a budget set mid-run works immediately).
+- **UI**: `Tokens · Cost` cell in the task list (fixed-width table, no sticky
+  overflow), cost in the detail header, Sessions “Task total”, Overview
+  total/per-model, and the Dashboard Token usage card. Currency is `USD`
+  (default), `EUR` or `CNY` via `cost_currency`; no FX conversion is applied.
+- **Dashboard total spend**: `GET /api/tokens/usage` returns `total_cost_eur`
+  and `total_cost_unpriced_calls`; the Token usage card shows the total with a
+  `*` when some calls have no known price.
+
+### Other optimizations and hardening
+
+- **Task list layout**: fixed column widths, truncated Name/Description/Goal
+  (Name capped), merged Token+Cost column, removed Created at, lower padding,
+  solid sticky Actions with higher z-index — no more overlapping headers/cells.
+- **Duration accuracy**: `TaskDTO.first_run_unix` (`first_run_at`) starts the
+  duration at the real run start, falling back to `created_at`; tooltip shows
+  the start time.
+- **Budget safety**: cost budget validated (0–1,000,000), `export_dir`
+  validated (relative, no `..`, no internal `traffic`/`archives`), `public_url`
+  validated (http/https only), `cost_currency` restricted to USD/EUR/CNY.
+- **Export confinement**: `wsWriteInRoot` writes under the data directory only,
+  creating missing real directories and refusing symlink traversal.
+- **QR code**: generated locally (`web/src/lib/qr.ts`, byte mode, EC level L,
+  masks/penalty) — no external service and no data leak.
+- **Network safety**: output tunnel only; ARES stays `127.0.0.1`; tunnel service
+  reaches `http://artex:8787` over the compose network.
+- **UX safety**: destructive dialogs require typing `ARES`; Scan express
+  requires authorization; Rochester prompt rules for Scan express are
+  code-owned so they survive prompt edits.
+- **Docs**: this guide, `docs/target-preflight.md`, CHANGELOG, NOTICE and the
+  README operator section.
+
+## 9. Migrations and settings added
 
 | Item | Value |
 |---|---|

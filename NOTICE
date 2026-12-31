@@ -22,8 +22,28 @@ Changes in this distribution, first published 2026:
   and mode.
 - Added the Target Search function: grouped Shodan filters for pentest targets
   (agent/tools_shodan.go, server/targetsearch.go).
+- Added the Guide, Proxy, Phone and Export pages (web/src/app/(main)/function/):
+  onion-style onboarding with golden scans (3–4h, RCE / admin panel / SQL
+  dump) and cost example, Mullvad VPN, Bitwarden, Linux/Windows; global sandbox
+  egress mode (allow_all default, scope_only, deny_all) with migrations 0031
+  and 0032; secure outbound tunnel + locally generated QR code (phone access,
+  no 0.0.0.0 binding) and optional cloudflared compose profile; server-side
+  exports confined to the data directory.
+- Added per-task LLM cost tracking and budgets: profile-price pricing with
+  reference model fallback (db/model_prices.go), Tokens · Cost column, task
+  detail/Overview/Sessions/Dashboard cost displays, USD/EUR/CNY currency
+  setting, per-task budget_eur (migration 0033) with automatic wrap-up and
+  alert, Dashboard total spend.
+- Added Scan express (Dashboard/Tasks) reusing Rochester + create_target_task
+  with two modes (known target with mandatory authorization, Shodan search
+  with short-list confirmation) and code-owned Rochester prompt rules.
+- Added official slogan “Your pentest starts with one sentence.” across login,
+  setup, sidebar, Guide, README and startup banner; destructive dialogs now
+  require typing ARES to confirm; task table compacted with fixed widths,
+  first_run_unix duration and visible Tokens · Cost cell.
 - Unrelated local work also present in this tree: Goldsaver, research sources,
-  task overview/report/session tabs, API and sidebar changes.
+  task overview/report/session tabs, API and sidebar changes, dead-target
+  pre-flight check (0029/0030), and the approval-stall guard.
 
 Internal names are unchanged on purpose: the binary is still artex, the
 environment variables are still ARTEX_*, and the Go module path is unchanged.

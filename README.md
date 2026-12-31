@@ -31,6 +31,25 @@ See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) for the 0.7.x operator additions: S
 golden scans, the Proxy modes, Phone tunnel/QR access, server-side Export, cost/currency/budget
 tracking, the in-app Guide and the recommended LLM/VPN/password-manager setup.
 
+### ARES operator additions
+
+- **Scan express** (Dashboard/Tasks): one-click task start through Rochester — known target
+  (mandatory authorization checkbox) or Shodan search with short-list confirmation.
+- **Golden scans**: 3–4 hour runs where ARES most often lands RCE, control panel access or a
+  full SQL dump, with a real cost example in the Guide.
+- **Proxy page**: global sandbox egress mode — `allow_all` (default, public targets only),
+  `scope_only` (approved scope + research sources) or `deny_all`.
+- **Phone page**: ARES stays on `127.0.0.1`; secure Cloudflare Tunnel or Tailscale Funnel with
+  a locally generated QR code (works alongside Mullvad on the phone).
+- **Export page**: server-side timestamped exports (findings MD/CSV/JSON/evidence ZIP, tasks
+  JSON) to a folder of your choice inside the data directory.
+- **Cost & budgets**: per-task cost from `llm_usage` with profile prices + model fallback,
+  USD/EUR/CNY selector, task-list/detail/Overview/Sessions/Dashboard displays, per-task budget
+  with automatic wrap-up, and Dashboard total spend.
+- **Guide page**: step-by-step onboarding, recommended LLM (Venice DeepSeek V4.1 Flash 1214
+  Unrestricted), Mullvad VPN, Bitwarden, Linux/Windows.
+- **Safety**: destructive dialogs require typing `ARES`; never expose port 8787 directly.
+
 ARES is a self-hosted, LLM-driven penetration testing platform. It is not a chat wrapper around
 a scanner: a planner splits a goal into intents, workers execute them with real tools, and the
 results are written back into **two linked graphs**: one for what you know about the target, one
