@@ -30,6 +30,8 @@ ARES is a modified distribution of [ARTEX](https://github.com/BaaRai/ARTEX), whi
 See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) for the 0.7.x operator additions: Scan express,
 golden scans, the Proxy modes, Phone tunnel/QR access, server-side Export, cost/currency/budget
 tracking, the in-app Guide and the recommended LLM/VPN/password-manager setup.
+See [docs/OPTIMIZATION.md](docs/OPTIMIZATION.md) for the measured bottlenecks, the parallel
+dispatch / lease / timeout / context optimizations and how to verify them on the next scan.
 
 ### ARES operator additions
 
