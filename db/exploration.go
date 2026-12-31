@@ -1655,9 +1655,10 @@ type FindingSeverityCounts struct{ Critical, High, Medium, Low int }
 
 // TaskListMetrics contains the aggregates rendered in task lists.
 type TaskListMetrics struct {
-	Tokens         TokenUsage
-	CostEur        *float64 // priced LLM spend from llm_usage (nil = no priced profile)
-	LastActivity   int64
+	Tokens          TokenUsage
+	CostEur         *float64 // priced LLM spend from llm_usage (nil = no priced profile)
+	DowntimeSeconds int64    // backend downtime excluded from the displayed duration
+	LastActivity    int64
 	Goals          GoalCounts
 	RunningIntents int                   // number of rows with kind='intent' and state='running', i.e. the number of running Workers
 	Findings       FindingSeverityCounts // this task's vulnerability count in the findings table (bucketed by severity)
@@ -1682,7 +1683,8 @@ const taskListMetricsQuery = `
 		       COALESCE(finding_metrics.critical,0),
 		       COALESCE(finding_metrics.high,0),
 		       COALESCE(finding_metrics.medium,0),
-		       COALESCE(finding_metrics.low,0)
+		       COALESCE(finding_metrics.low,0),
+		       COALESCE(task.downtime_seconds,0)
 		FROM tasks task
 		LEFT JOIN LATERAL (
 			SELECT SUM(input_tokens) AS input_tokens,
@@ -1740,6 +1742,7 @@ func scanTaskListMetrics(row interface{ Scan(...any) error }) (string, int64, Ta
 		&metrics.Findings.High,
 		&metrics.Findings.Medium,
 		&metrics.Findings.Low,
+		&metrics.DowntimeSeconds,
 	)
 	return taskID, explorationID, metrics, err
 }

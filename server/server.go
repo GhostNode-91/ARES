@@ -1335,6 +1335,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 func (s *Server) applyTaskMetrics(dto *TaskDTO, t *Task, metric db.TaskListMetrics) {
 	dto.Tokens = tokenTotalDTO(metric.Tokens)
 	dto.CostEur = metric.CostEur
+	dto.DowntimeSeconds = metric.DowntimeSeconds
 	// prefer the live in-memory heartbeat (fresher) and fall back to the
 	// persisted max activity time (survives restarts) for run-duration display.
 	dto.LastActivity = metric.LastActivity
