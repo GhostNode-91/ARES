@@ -265,6 +265,29 @@ export default function GuidePage() {
 
         <Card>
           <CardHeader>
+            <CardTitle className="text-base">{t("Recommended messaging — Telegram")}</CardTitle>
+            <CardDescription>
+              {t("Talk to ARES from your phone and receive scan alerts on Telegram.")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+              <li>{t("Follow scans from your phone: System → Chat bot lets you message ARES with a bot created via @BotFather; only the chat IDs/users you allow can use it.")}</li>
+              <li>{t("Get alerts in System → Notify → Telegram (bot token + chat ID) when a scan finishes or finds something.")}</li>
+              <li>{t("Official Telegram apps only. 1:1 Secret Chats are end-to-end encrypted; normal cloud chats and groups are not end-to-end encrypted by default.")}</li>
+              <li>{t("Never send ARES passwords, LLM/API keys, raw target dumps or client data in clear. Keep the bot token secret and rotate it if it leaks.")}</li>
+              <li>{t("Works alongside the ARES HTTPS tunnel and Mullvad on the phone. Only test targets you are authorized to test.")}</li>
+            </ul>
+            <Button asChild size="sm" variant="outline">
+              <a href="https://telegram.org/" target="_blank" rel="noreferrer">
+                <ExternalLinkIcon className="size-4" /> {t("telegram.org")}
+              </a>
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
             <CardTitle className="text-base">{t("Recommended OS — Linux or Windows")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">

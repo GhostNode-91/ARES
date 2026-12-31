@@ -49,7 +49,7 @@ dispatch / lease / timeout / context optimizations and how to verify them on the
   USD/EUR/CNY selector, task-list/detail/Overview/Sessions/Dashboard displays, per-task budget
   with automatic wrap-up, and Dashboard total spend.
 - **Guide page**: step-by-step onboarding, recommended LLM (Venice DeepSeek V4.1 Flash 1214
-  Unrestricted), Mullvad VPN, Bitwarden, Linux/Windows.
+  Unrestricted), Mullvad VPN, Bitwarden, Telegram (chat bot + alerts), Linux/Windows.
 - **Safety**: destructive dialogs require typing `ARES`; never expose port 8787 directly.
 
 ARES is a self-hosted, LLM-driven penetration testing platform. It is not a chat wrapper around

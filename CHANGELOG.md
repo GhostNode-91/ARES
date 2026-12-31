@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- **Guide recommends Telegram.** The in-app Guide and `docs/USER-GUIDE.md` now list Telegram as the recommended messaging app: talk to ARES from the phone through **System → Chat bot** (`@BotFather` token, allowed chat IDs) and receive scan/finding alerts via **System → Notify → Telegram**, with the security caveats (official apps only, Secret Chats E2E, normal cloud chats/groups not E2E by default, never send passwords/API keys/raw loot in clear, keep the bot token secret, authorized targets only).
 - **Per-task loot export (ZIP).** The Report tab of a task now has **Export loot (essential)** and **Full archive (ZIP)** buttons. They write `loot-task-<id>-<mode>-<stamp>.zip` plus a `.sha256` sidecar into the configured export folder (`./data/exports/` by default), visible on the host and in Workspace, with a direct Download button in the UI. The archive contains `LISEZMOI.txt` (clear-text sensitive-data warning), `manifest.json` (task, goals, findings, credentials, assets, file list with SHA-256), `rapport-tache.md`, `rapport-findings.md`, `credentials.json`, `assets.json`, `fichiers/` (raw worker artefacts) and `SHA256SUMS`. `essentials` skips caches/dependencies, bulk wordlists, videos and files larger than 32 MiB; `full` includes every regular file written by the task (symlinks are never followed). New route: `POST /api/tasks/{id}/export-loot` (`{"mode":"essentials"|"full"}`).
 
 ### Changed

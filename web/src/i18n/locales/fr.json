@@ -2890,5 +2890,13 @@
   "Export loot (essential)": "Exporter le butin (essentiel)",
   "Full archive (ZIP)": "Archive complète (ZIP)",
   "Creates a ZIP in data/exports/ with manifest, reports, credentials, assets and worker files.": "Crée un ZIP dans data/exports/ avec manifest, rapports, identifiants, actifs et fichiers des workers.",
-  "The archive contains credentials and extracted target data in clear text: keep it encrypted/offline and rotate real passwords after the test.": "L'archive contient des identifiants et des données extraites de la cible en clair : conservez-la chiffrée/hors ligne et changez les vrais mots de passe après le test."
+  "The archive contains credentials and extracted target data in clear text: keep it encrypted/offline and rotate real passwords after the test.": "L'archive contient des identifiants et des données extraites de la cible en clair : conservez-la chiffrée/hors ligne et changez les vrais mots de passe après le test.",
+  "Recommended messaging — Telegram": "Messagerie recommandée — Telegram",
+  "Talk to ARES from your phone and receive scan alerts on Telegram.": "Parlez à ARES depuis votre téléphone et recevez les alertes de scan sur Telegram.",
+  "Follow scans from your phone: System → Chat bot lets you message ARES with a bot created via @BotFather; only the chat IDs/users you allow can use it.": "Suivez les scans depuis votre téléphone : System → Chat bot permet d'écrire à ARES via un bot créé avec @BotFather ; seuls les chats/utilisateurs autorisés peuvent l'utiliser.",
+  "Get alerts in System → Notify → Telegram (bot token + chat ID) when a scan finishes or finds something.": "Recevez les alertes dans System → Notify → Telegram (token du bot + chat ID) quand un scan se termine ou trouve quelque chose.",
+  "Official Telegram apps only. 1:1 Secret Chats are end-to-end encrypted; normal cloud chats and groups are not end-to-end encrypted by default.": "Applications Telegram officielles uniquement. Les chats secrets 1:1 sont chiffrés de bout en bout ; les chats cloud et groupes normaux ne le sont pas par défaut.",
+  "Never send ARES passwords, LLM/API keys, raw target dumps or client data in clear. Keep the bot token secret and rotate it if it leaks.": "N'envoyez jamais les mots de passe ARES, clés LLM/API, dumps bruts ou données client en clair. Gardez le token du bot secret et changez-le s'il fuit.",
+  "Works alongside the ARES HTTPS tunnel and Mullvad on the phone. Only test targets you are authorized to test.": "Fonctionne avec le tunnel HTTPS ARES et Mullvad sur le téléphone. Ne testez que des cibles que vous êtes autorisé à tester.",
+  "telegram.org": "telegram.org"
 }

@@ -31,6 +31,15 @@ Recommended supporting tools shown in the Guide:
 - **Bitwarden** (<https://bitwarden.com/>): store the ARES admin password, LLM
   API keys, the Shodan key and test credentials; open-source, audited,
   end-to-end encrypted, free tier, cross-platform, self-hostable.
+- **Telegram** (<https://telegram.org/>): talk to ARES from your phone via
+  **System → Chat bot** (create a bot with `@BotFather`, paste the token, and
+  allow only your own chat IDs/users — every other chat gets one refusal and is
+  ignored) and receive scan/finding alerts via **System → Notify → Telegram**
+  (bot token + chat ID). Use official apps; 1:1 Secret Chats are end-to-end
+  encrypted, but normal cloud chats and groups are not end-to-end encrypted by
+  default. Never send the ARES password, LLM/API keys, bot token, raw loot or
+  client data in clear; keep the bot token secret and rotate it if it leaks.
+  See `docs/chat-bridge.md`. Only test targets you are authorized to test.
 - **OS**: Linux (recommended host) or Windows (Docker Desktop + WSL2 and the
   `docker-compose.desktop.yml` overlay). macOS is not a primary target.
 
