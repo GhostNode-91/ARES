@@ -3,7 +3,10 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/url"
+	"strings"
+	"time"
 
 	"github.com/Autumn-27/artex/egress"
 	"github.com/Autumn-27/artex/intercept"
@@ -36,7 +39,19 @@ func withWebFetch(ctx context.Context, tools []actool.CoreTool, proxy, caCert st
 	if SandboxRequired() {
 		pol := SandboxEgressPolicy(ctx)
 		sbPolicy = pol
-		dialer = sandboxScopeDialContext(pol, dialer)
+		if strings.TrimSpace(proxy) == "" {
+			dialer = sandboxScopeDialContext(pol, dialer)
+		} else {
+			// Through a proxy the dialer only sees the proxy's own address
+			// (127.0.0.1 for the recording proxy): checking it against the task
+			// egress policy denied every WebFetch. The target URL is checked by
+			// sandboxScopeWebFetchTool and every redirect hop by
+			// sandboxRedirectCheck; the proxy endpoint is trusted operator config.
+			dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+				return d.DialContext(ctx, network, addr)
+			}
+		}
 		checkRedirect = sandboxRedirectCheck(pol, checkRedirect)
 		disableDirect = true
 	}

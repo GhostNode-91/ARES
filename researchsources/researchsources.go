@@ -27,6 +27,8 @@ import (
 // defaults are the sites the packaged list covers.
 var defaults = []string{
 	"cve.org",                   // CVE Program records (MITRE)
+	"www.cve.org",               // canonical CVE record site
+	"cve.mitre.org",             // legacy MITRE CVE records
 	"cveawg.mitre.org",          // CVE Services API (MITRE)
 	"nvd.nist.gov",              // NVD
 	"osv.dev",                   // OSV.dev
@@ -36,6 +38,20 @@ var defaults = []string{
 	"www.cisa.gov",              // CISA KEV catalog
 	"first.org",                 // EPSS (first.org/epss)
 	"socradar.com",              // SOCRadar CVE
+	"cvedetails.com",            // CVE Details
+	"vuldb.com",                 // VulDB
+	"cvefeed.io",                // CVEfeed
+	"exploit-db.com",            // Exploit-DB
+	"packetstormsecurity.com",   // Packet Storm advisories
+	"snyk.io",                   // Snyk vulnerability DB
+	"security.snyk.io",          // Snyk vulnerability DB (host)
+	"advisories.gitlab.com",     // GitLab advisories
+	"security-tracker.debian.org", // Debian security tracker
+	"ubuntu.com",                // Ubuntu CVE tracker
+	"access.redhat.com",         // Red Hat CVE pages
+	"msrc.microsoft.com",        // Microsoft security advisories
+	"learn.microsoft.com",       // Microsoft docs / advisories
+	"support.microsoft.com",     // Microsoft KB / advisories
 	"rdap.org",                  // RDAP bootstrap (WHOIS over HTTPS)
 	"rdap.arin.net",             // ARIN RDAP
 	"rdap.db.ripe.net",          // RIPE NCC RDAP
