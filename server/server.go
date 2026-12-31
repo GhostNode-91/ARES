@@ -402,8 +402,18 @@ func (s *Server) restoreTaskRuntimes() {
 	for _, t := range m.List() {
 		lifecycle := t.lifecycleSnapshot()
 		if !lifecycle.Queued && !isTerminalStatus(lifecycle.Status) {
-			// Downtime is not running time: do not let the ROI stop fire on the
-			// first round after a restart because the server was offline for hours.
+			// Backend downtime is not running time: record the gap between the
+			// last activity and this restart so the displayed duration excludes it,
+			// and start a fresh ROI window (task 66 was stopped by ROI after a 7h39 outage).
+			if s.m.pg != nil {
+				if last, err := s.m.pg.LastActivityUnix(t.ExpID); err == nil && last > 0 {
+					if gap := time.Now().Unix() - last; gap > 60 {
+						if total, err := s.m.pg.AddTaskDowntime(t.ID, gap); err == nil {
+							t.DowntimeSeconds = total
+						}
+					}
+				}
+			}
 			s.engine.roiMarkRestart(t.ID, time.Now())
 			s.engine.Run(s.ctx, t)
 		}

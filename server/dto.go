@@ -67,6 +67,7 @@ type TaskDTO struct {
 	PlanQuietMode      bool               `json:"plan_quiet_mode"`  // planner quiet-mode switch (#86), editable mid-run
 	TargetGate         bool               `json:"target_gate"`      // approval gate for asset targets, opt-in, editable mid-run
 	BudgetEur          float64            `json:"budget_eur"`       // per-task cost budget in EUR (0 = no cost limit)
+	DowntimeSeconds    int64              `json:"downtime_seconds"` // backend downtime excluded from the displayed duration
 	CostEur            *float64           `json:"cost_eur,omitempty"` // priced LLM spend from llm_usage (nil = no priced profile)
 	// Planner recovery state; task detail only, absent without a planner_progress row.
 	Planning *PlanningDTO `json:"planning,omitempty"`
@@ -177,6 +178,7 @@ func taskDTO(t *Task, status string) TaskDTO {
 		PlanQuietMode:      t.PlanQuietMode,
 		TargetGate:         t.targetGate.Load(),
 		BudgetEur:          t.BudgetEur,
+		DowntimeSeconds:    t.DowntimeSeconds,
 	}
 }
 

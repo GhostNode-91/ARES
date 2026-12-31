@@ -37,10 +37,11 @@ func (d *DB) TaskTimeBreakdown(taskID string) (TaskTimeBreakdown, error) {
 	if err != nil {
 		return out, err
 	}
-	// Wall clock from the first real run (or creation) to completion/now.
+	// Wall clock from the first real run (or creation) to completion/now,
+	// excluding backend downtime recorded on the task.
 	var wall float64
 	if err := d.QueryRow(`
-SELECT COALESCE(EXTRACT(EPOCH FROM (COALESCE($2::timestamptz, now()) - COALESCE(first_run_at, created_at))),0)
+SELECT GREATEST(COALESCE(EXTRACT(EPOCH FROM (COALESCE($2::timestamptz, now()) - COALESCE(first_run_at, created_at))),0) - COALESCE(downtime_seconds,0), 0)
 FROM tasks WHERE id::text=$1`, taskID, completed).Scan(&wall); err == nil && wall > 0 {
 		out.WallSeconds = wall
 	}

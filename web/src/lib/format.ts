@@ -94,6 +94,7 @@ export function taskDurationSeconds(
     first_run_unix?: number;
     completed_unix?: number;
     last_activity_unix?: number;
+    downtime_seconds?: number;
     status?: string;
   },
   nowSec: number,
@@ -106,7 +107,7 @@ export function taskDurationSeconds(
       : task.completed_unix && task.completed_unix > 0
         ? task.completed_unix
         : (task.last_activity_unix ?? 0);
-  return end > start ? end - start : 0;
+  return Math.max(0, end - start - (task.downtime_seconds ?? 0));
 }
 
 /**

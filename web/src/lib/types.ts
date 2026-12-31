@@ -33,6 +33,7 @@ export interface Task {
   tokens?: TokenTotal; // whole-task token consumption
   cost_eur?: number | null; // priced LLM spend in EUR (null/absent = no priced profile)
   budget_eur?: number; // per-task cost budget in EUR (0 = no limit)
+  downtime_seconds?: number; // backend downtime excluded from the displayed duration
   llm_profile_id?: number; // LLM profile used; absent = default profile
   llm_profile_ids?: number[]; // ordered task-level failover chain
   llm_rotate?: boolean;

@@ -72,7 +72,8 @@ type Task struct {
 	CoverageEnabled      bool                   `json:"coverage_enabled"`       // asset coverage feature switch (fixed at creation, on by default)
 	FirstRunAt           int64                  `json:"first_run_at,omitempty"`
 	DeadlineAt           int64                  `json:"deadline_at,omitempty"`
-	BudgetEur            float64                `json:"budget_eur,omitempty"` // per-task cost budget in EUR (0 = no limit)
+	BudgetEur            float64                `json:"budget_eur,omitempty"`       // per-task cost budget in EUR (0 = no limit)
+	DowntimeSeconds      int64                  `json:"downtime_seconds,omitempty"` // backend downtime excluded from the displayed duration
 	Store                *pgdb.ExplorationStore `json:"-"`
 	Guard                *guard.Guard           `json:"-"`
 	TargetGuard          *guard.Guard           `json:"-"` // planner and main-agent hooks: target gate only
@@ -1063,7 +1064,7 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		PlanQuietMode:   pt.PlanQuietMode,
 		CoverageEnabled: pt.CoverageEnabled,
 		FirstRunAt:      unixOrZero(pt.FirstRunAt), DeadlineAt: unixOrZero(pt.DeadlineAt),
-		BudgetEur: pt.BudgetEur,
+		BudgetEur: pt.BudgetEur, DowntimeSeconds: pt.DowntimeSeconds,
 		Store: store, Guard: guard.NewWithInterceptor(ic), TargetGuard: guard.NewTargetOnly(ic), notify: make(chan struct{}, 1),
 		interceptor: ic,
 	}

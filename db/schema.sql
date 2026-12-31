@@ -576,6 +576,8 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS agent_scope_auto_approve BOOLEAN NOT 
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS egress_allow_all BOOLEAN NOT NULL DEFAULT true;
 -- Per-task cost budget in EUR (same unit as llm_profiles.price_*_per_m). 0 = no cost budget.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS budget_eur DOUBLE PRECISION NOT NULL DEFAULT 0;
+-- Backend downtime excluded from the displayed run duration (seconds).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS downtime_seconds BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS llm_rotate BOOLEAN NOT NULL DEFAULT false;
 -- Concurrency-limit hold state; backfills old databases. true=queued due to the concurrency limit, auto-starts when a slot frees up.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS queued BOOLEAN NOT NULL DEFAULT false;

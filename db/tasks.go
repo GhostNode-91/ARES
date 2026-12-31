@@ -67,6 +67,8 @@ type Task struct {
 	EgressAllowAll bool `json:"egress_allow_all"`
 	// BudgetEur is the per-task cost budget in EUR (0 = no cost budget).
 	BudgetEur float64 `json:"budget_eur"`
+	// DowntimeSeconds is backend downtime excluded from the displayed duration.
+	DowntimeSeconds int64 `json:"downtime_seconds"`
 }
 
 // TaskDeleteResult reports optional related-data cleanup performed in the same
@@ -504,11 +506,11 @@ func insertTaskLLMProfiles(tx *sql.Tx, taskID int64, profileIDs []int64) error {
 
 const taskCols = `id, COALESCE(name,''), category_id,
 COALESCE((SELECT category.name FROM task_categories category WHERE category.id=tasks.category_id),''),
-description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(queue_mode,''), llm_profile_id, active_llm_profile_id, COALESCE(parent_ref,''), pinned_at, created_at, completed_at, COALESCE(timeout_seconds,0), COALESCE(plan_heartbeat_seconds,300), COALESCE(plan_quiet_mode,true), COALESCE(coverage_enabled,true), COALESCE(llm_rotate,false), first_run_at, deadline_at, target_gate, COALESCE(egress_allow_all,true), COALESCE(budget_eur,0)`
+description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(queue_mode,''), llm_profile_id, active_llm_profile_id, COALESCE(parent_ref,''), pinned_at, created_at, completed_at, COALESCE(timeout_seconds,0), COALESCE(plan_heartbeat_seconds,300), COALESCE(plan_quiet_mode,true), COALESCE(coverage_enabled,true), COALESCE(llm_rotate,false), first_run_at, deadline_at, target_gate, COALESCE(egress_allow_all,true), COALESCE(budget_eur,0), COALESCE(downtime_seconds,0)`
 
 func scanTask(sc interface{ Scan(...any) error }) (*Task, error) {
 	var t Task
-	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.EgressAllowAll, &t.BudgetEur); err != nil {
+	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.EgressAllowAll, &t.BudgetEur, &t.DowntimeSeconds); err != nil {
 		return nil, err
 	}
 	t.Pinned = t.PinnedAt != nil
@@ -666,6 +668,28 @@ func (d *DB) TaskEgressAllowAll(taskID int64) (bool, error) {
 		return false, nil
 	}
 	return on, err
+}
+
+// AddTaskDowntime records backend downtime (seconds) excluded from the task's
+// displayed duration and returns the new total.
+func (d *DB) AddTaskDowntime(taskID string, secs int64) (int64, error) {
+	if d == nil || taskID == "" || secs <= 0 {
+		return 0, nil
+	}
+	var total int64
+	err := d.QueryRow(`UPDATE tasks SET downtime_seconds = downtime_seconds + $2 WHERE id::text=$1 RETURNING downtime_seconds`, taskID, secs).Scan(&total)
+	return total, err
+}
+
+// LastActivityUnix returns the newest activity timestamp of the task's
+// exploration as unix seconds (0 when none).
+func (d *DB) LastActivityUnix(expID int64) (int64, error) {
+	if d == nil || expID <= 0 {
+		return 0, nil
+	}
+	var ts int64
+	err := d.QueryRow(`SELECT COALESCE(EXTRACT(EPOCH FROM max(created_at))::bigint, 0) FROM activity WHERE exploration_id=$1`, expID).Scan(&ts)
+	return ts, err
 }
 
 // GetTask returns one alive task (nil if not found/deleted).
