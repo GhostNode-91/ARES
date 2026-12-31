@@ -1343,28 +1343,74 @@ func compactFact(n *db.Node) map[string]any {
 }
 
 func (t *ToolSet) nodeDetail() actool.CoreTool {
-	return t.readExpTool("node_detail", "Fetch the full content of an [exploration graph node] by id from this task or a directly related task. Inherited nodes carry source_task_id/inherited=true and are read-only. Only for exploration node ids returned by list_facts/list_findings/graph_overview; for assets use list_assets/asset_neighbors.",
-		obj(map[string]any{"id": idp("exploration graph node id (not an asset id)")}, "id"),
+	return t.readExpTool("node_detail", "Fetch the full content of [exploration graph node(s)] by id from this task or a directly related task. Pass ids:[...] to fetch several nodes in ONE call instead of one call per node; id remains supported for a single node. Inherited nodes carry source_task_id/inherited=true and are read-only. Only for exploration node ids returned by list_facts/list_findings/graph_overview; for assets use list_assets/asset_neighbors.",
+		obj(map[string]any{
+			"id":  idp("exploration graph node id (not an asset id); for a single node"),
+			"ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "several exploration graph node ids to fetch in one call (max 50); prefer this over repeated single-id calls"},
+		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
-				ID json.RawMessage `json:"id"`
+				ID  json.RawMessage   `json:"id"`
+				IDs []json.RawMessage `json:"ids"`
 			}
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.ID)
-			if id <= 0 {
-				return actool.Errorf("id is required"), nil
+			rawIDs := pidList(a.IDs)
+			single := id > 0 && len(rawIDs) == 0
+			if id > 0 && len(rawIDs) > 0 {
+				rawIDs = append([]int64{id}, rawIDs...)
 			}
-			n, err := t.ts.GetNodeWithSources(id)
-			if err != nil {
-				return actool.Errorf(err.Error()), nil
+			if single {
+				if id <= 0 {
+					return actool.Errorf("id is required"), nil
+				}
+				n, err := t.ts.GetNodeWithSources(id)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				if n == nil {
+					return actool.Errorf(fmt.Sprintf("exploration node %d not found. If you meant an asset, use list_assets / asset_neighbors (assets and exploration nodes are different id spaces; an asset id cannot be passed to node_detail).", id)), nil
+				}
+				if err := t.ts.PopulateFindingTrafficIDs([]*db.Node{n}); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				return jsonResult(n) // full payload incl. detail / evidence, plus explicit finding IDs
 			}
-			if n == nil {
-				return actool.Errorf(fmt.Sprintf("exploration node %d not found. If you meant an asset, use list_assets / asset_neighbors (assets and exploration nodes are different id spaces; an asset id cannot be passed to node_detail).", id)), nil
+			var ids []int64
+			seen := map[int64]bool{}
+			for _, nid := range rawIDs {
+				if nid > 0 && !seen[nid] {
+					seen[nid] = true
+					ids = append(ids, nid)
+				}
 			}
-			if err := t.ts.PopulateFindingTrafficIDs([]*db.Node{n}); err != nil {
-				return actool.Errorf(err.Error()), nil
+			if len(ids) == 0 {
+				return actool.Errorf("id or ids is required"), nil
 			}
-			return jsonResult(n) // full payload incl. detail / evidence, plus explicit finding IDs
+			if len(ids) > 50 {
+				ids = ids[:50]
+			}
+			nodes := make([]*db.Node, 0, len(ids))
+			missing := make([]int64, 0)
+			for _, nid := range ids {
+				n, err := t.ts.GetNodeWithSources(nid)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				if n == nil {
+					missing = append(missing, nid)
+					continue
+				}
+				if err := t.ts.PopulateFindingTrafficIDs([]*db.Node{n}); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				nodes = append(nodes, n)
+			}
+			res := map[string]any{"nodes": nodes}
+			if len(missing) > 0 {
+				res["missing"] = missing
+			}
+			return jsonResult(res)
 		})
 }
 
@@ -2941,10 +2987,10 @@ func (t *ToolSet) leaseStatus() actool.CoreTool {
 // instead of burning turns or sleeping in Bash.
 func (t *ToolSet) waitForLease() actool.CoreTool {
 	return readTool("wait_for_lease",
-		"Wait server-side (without Bash sleep) for a host's per-task mutation lease to become free, be released, or become stale per ARTEX_STATEFUL_LEASE_TTL_S. The lease is held for the whole run of the intent that mutates the host, so a long wait almost never succeeds: keep it short (default 5s, cap 15s). On busy, do read-only work on the host or report blocked instead of waiting again.",
+		"Wait server-side (without Bash sleep) for a host's per-task mutation lease to become free, be released, or become stale per ARTEX_STATEFUL_LEASE_TTL_S. The lease is held for the whole run of the intent that mutates the host, so a long wait almost never succeeds: keep it short (default 2s, cap 5s). On busy, do read-only work on the host or report blocked instead of waiting again.",
 		obj(map[string]any{
 			"host":       str("target hostname whose mutation lease to wait for"),
-			"max_wait_s": intp("maximum seconds to wait (default 5, max 15)"),
+			"max_wait_s": intp("maximum seconds to wait (default 2, max 5)"),
 		}, "host"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {

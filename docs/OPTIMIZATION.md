@@ -179,3 +179,25 @@ Task 66 is the honest "no vuln found, no fake finding" control; task 67 is the
 Still on the backlog: Blood Language / Blood Browser sidecar POC for light
 pages (early pre-alpha, unaudited crypto/TLS, not a Chromium replacement), plus
 the deeper LLM-routing reductions above.
+
+## 6. Second optimization pass (task 67 analysis, 31 Dec 2026)
+
+Task 67 shifted the bottleneck to the planner: 96 planner LLM calls averaged
+24 s each (2 301 s cumulative ≈ 80% of the 48 min wall time), with 19 rounds,
+204 tool calls (50 `node_detail`, 20 `list_facts`) and ~2 342 output tokens per
+call; workers still made 1 231 calls (6.9 s average) and 846 Bash calls, and
+`wait_for_lease` burned 803 s over 52 calls. Changes pushed in response:
+
+- Planner: `node_detail` supports `ids:[...]` (up to 50 nodes per call); the
+  round instruction and template demand terse reasoning, one parallel batch of
+  read tools, batched `node_detail(ids:[...])`, and immediate `add_intent` in
+  the next turn; the dispatch block treats a 1-intent batch as a failure when
+  ≥2 slots are idle and ≥2 independent directions exist.
+- Workers: same-turn parallel tool calls, long jobs launched in background
+  (`nohup ... > job.log 2>&1 & echo $!`), small piped outputs, no narration.
+- Leases: `wait_for_lease` default/max wait cut to 2 s / 5 s (was 5 s / 15 s);
+  blocked workers return to read-only work or report blocked faster.
+
+Re-measure on the next scan (planner calls and cumulative planner seconds,
+worker calls/intent, `wait_for_lease` seconds and wall time) and update this
+section with the result.
