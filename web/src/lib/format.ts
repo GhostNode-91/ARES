@@ -108,9 +108,10 @@ export function taskDurationSeconds(
         ? task.completed_unix
         : (task.last_activity_unix ?? 0);
   const span = Math.max(0, end - start);
-  // Backend downtime only extends a running task's wall span; paused/terminal
-  // tasks already stop at their last activity/completion.
-  return task.status === "running" ? Math.max(0, end - start - (task.downtime_seconds ?? 0)) : span;
+  // Backend downtime is excluded for running and terminal tasks; paused tasks
+  // already stop at their last activity so they must not double-subtract it.
+  const subtract = task.status === "running" || task.status === "done" || task.status === "failed" || task.status === "timeout";
+  return subtract ? Math.max(0, span - (task.downtime_seconds ?? 0)) : span;
 }
 
 /**
