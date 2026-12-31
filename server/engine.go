@@ -1041,7 +1041,19 @@ func (e *Engine) quietSkipEdge(t *Task) bool {
 		return false
 	}
 	active, err := t.Store.HasRunnableOrRunningIntent()
-	return err == nil && active
+	if err != nil || !active {
+		return false
+	}
+	// Do not skip while worker slots are idle: a finished intent is an edge
+	// trigger and the planner may need to dispatch new directions to fill them.
+	slots := 8
+	if e.m != nil {
+		slots = e.m.Workers()
+	}
+	if running, err := t.Store.CountRunningIntents(); err == nil && running < slots {
+		return false
+	}
+	return true
 }
 
 // plannerGateContext tags a planning round's context for the target gate: the
