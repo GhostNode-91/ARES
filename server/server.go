@@ -402,6 +402,9 @@ func (s *Server) restoreTaskRuntimes() {
 	for _, t := range m.List() {
 		lifecycle := t.lifecycleSnapshot()
 		if !lifecycle.Queued && !isTerminalStatus(lifecycle.Status) {
+			// Downtime is not running time: do not let the ROI stop fire on the
+			// first round after a restart because the server was offline for hours.
+			s.engine.roiMarkRestart(t.ID, time.Now())
 			s.engine.Run(s.ctx, t)
 		}
 	}

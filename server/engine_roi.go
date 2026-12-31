@@ -110,6 +110,16 @@ func (e *Engine) roiObserve(taskID string, paused bool, now time.Time) {
 	}
 }
 
+func (e *Engine) roiMarkRestart(taskID string, now time.Time) {
+	st := e.roiStateFor(taskID)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	// Backend downtime is not running time: start a fresh ROI window after a
+	// restart instead of counting the outage as idle time and stopping the task.
+	st.floor = now
+	st.pausedSince = time.Time{}
+}
+
 func (e *Engine) roiSnapshot(taskID string, now time.Time) (pauses []roiInterval, floor time.Time) {
 	st := e.roiStateFor(taskID)
 	st.mu.Lock()
