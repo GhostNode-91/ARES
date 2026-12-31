@@ -1305,6 +1305,9 @@ func (e *Engine) claimSweepLoop(ctx context.Context, t *Task) {
 			log.Printf("[engine] task %s expired-claim sweep failed: %v", t.ID, err)
 		} else if n > 0 {
 			log.Printf("[engine] task %s returned %d expired intent claims to open", t.ID, n)
+			// A restart or crashed worker just freed work: wake the planner now so
+			// it can refill idle worker slots instead of waiting for the 10 min heartbeat.
+			t.Notify()
 		}
 	}
 }
