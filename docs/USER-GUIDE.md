@@ -100,6 +100,18 @@ subtrees `traffic` / `archives` are rejected). Files are timestamped and also
 appear in **Workspace**. Container path: `/app/data/<dir>`; host path:
 `./data/<dir>`.
 
+### Task loot export (Report tab)
+
+Each task's **Report** tab has **Export loot (essential)** and **Full archive
+(ZIP)** buttons. They create `loot-task-<id>-<mode>-<stamp>.zip` (plus a
+`.sha256` checksum file) in the configured export folder and offer a direct
+Download button. The ZIP bundles a manifest with SHA-256 checksums, the task
+report, detailed findings, credentials, assets and the worker artefacts under
+`fichiers/`. `essentials` skips caches, bulk wordlists, videos and files over
+32 MiB; `full` includes every regular task file. The archive contains
+credentials and target data in clear text: keep it encrypted/offline and
+rotate real passwords after the test.
+
 ## 6. Cost, currency and budgets
 
 - Cost is computed from the always-on `llm_usage` ledger: the configured LLM

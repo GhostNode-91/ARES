@@ -1017,6 +1017,18 @@ export const api = {
       host_path: string;
       bytes: number;
     }>(`/export`, body),
+  exportTaskLoot: (id: string, mode: "essentials" | "full") =>
+    post<{
+      filename: string;
+      path: string;
+      data_path: string;
+      host_path: string;
+      bytes: number;
+      mode: string;
+      files: number;
+      skipped: number;
+      sha256: string;
+    }>(`/tasks/${id}/export-loot`, { mode }),
 
   // ---- app settings (runtime toggles) ----
   settings: () => get<Settings>(`/settings`),

@@ -2885,5 +2885,10 @@
   "The gate state could not be read.": "L'état du contrôle n'a pas pu être lu.",
   "This task has finished, so no tool call reads this gate.": "Cette tâche est terminée : aucun appel d'outil ne lit ce contrôle.",
   "Allow rules do not apply to this gate: they set asset scope and the sandbox egress list. The gate asks for every target until an approval pins it.": "Les règles d'autorisation ne s'appliquent pas à ce contrôle : elles définissent le scope des actifs et la liste de sortie de la sandbox. Le contrôle demande chaque cible jusqu'à ce qu'une approbation l'épingle.",
-  "The gate is off and this task has block rules: they will be stored but never evaluated for network targets.": "Le contrôle est désactivé et cette tâche a des règles de blocage : elles seront stockées mais jamais évaluées pour les cibles réseau."
+  "The gate is off and this task has block rules: they will be stored but never evaluated for network targets.": "Le contrôle est désactivé et cette tâche a des règles de blocage : elles seront stockées mais jamais évaluées pour les cibles réseau.",
+  "Loot exported to {path}": "Butin exporté vers {path}",
+  "Export loot (essential)": "Exporter le butin (essentiel)",
+  "Full archive (ZIP)": "Archive complète (ZIP)",
+  "Creates a ZIP in data/exports/ with manifest, reports, credentials, assets and worker files.": "Crée un ZIP dans data/exports/ avec manifest, rapports, identifiants, actifs et fichiers des workers.",
+  "The archive contains credentials and extracted target data in clear text: keep it encrypted/offline and rotate real passwords after the test.": "L'archive contient des identifiants et des données extraites de la cible en clair : conservez-la chiffrée/hors ligne et changez les vrais mots de passe après le test."
 }

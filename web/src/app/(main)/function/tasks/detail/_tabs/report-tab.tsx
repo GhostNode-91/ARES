@@ -4,7 +4,7 @@ import * as React from "react";
 
 import Link from "next/link";
 
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, FileIcon, FileTextIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, DownloadIcon, FileIcon, FileTextIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Markdown } from "@/components/markdown";
@@ -28,6 +28,30 @@ function TaskFilesCard({ taskId }: { taskId: string }) {
   const [failed, setFailed] = React.useState(false);
   const [open, setOpen] = React.useState<Record<string, boolean>>({});
   const [children, setChildren] = React.useState<Record<string, WorkspaceEntry[]>>({});
+  const [lootBusy, setLootBusy] = React.useState<"essentials" | "full" | null>(null);
+  const [loot, setLoot] = React.useState<{
+    filename: string;
+    path: string;
+    data_path: string;
+    host_path: string;
+    bytes: number;
+    files: number;
+    skipped: number;
+    sha256: string;
+  } | null>(null);
+
+  const exportLoot = async (mode: "essentials" | "full") => {
+    setLootBusy(mode);
+    try {
+      const out = await api.exportTaskLoot(taskId, mode);
+      setLoot(out);
+      toast.success(t("Loot exported to {path}", { path: out.host_path }));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLootBusy(null);
+    }
+  };
 
   const loadFolder = React.useCallback((path: string) => {
     setOpen((prev) => ({ ...prev, [path]: true }));
@@ -169,6 +193,38 @@ function TaskFilesCard({ taskId }: { taskId: string }) {
         <p className="text-muted-foreground text-xs">
           {t("The report above is generated from the findings. The files the task wrote are stored on the server under data/tasks/{id}/ and are listed here.", { id: taskId })}
         </p>
+        <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" disabled={lootBusy !== null} onClick={() => exportLoot("essentials")}>
+              <DownloadIcon className="size-3.5" />
+              {lootBusy === "essentials" ? t("Exporting…") : t("Export loot (essential)")}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={lootBusy !== null} onClick={() => exportLoot("full")}>
+              <DownloadIcon className="size-3.5" />
+              {lootBusy === "full" ? t("Exporting…") : t("Full archive (ZIP)")}
+            </Button>
+            <span className="text-muted-foreground text-xs">
+              {t("Creates a ZIP in data/exports/ with manifest, reports, credentials, assets and worker files.")}
+            </span>
+          </div>
+          <p className="text-amber-600 text-xs dark:text-amber-400">
+            {t("The archive contains credentials and extracted target data in clear text: keep it encrypted/offline and rotate real passwords after the test.")}
+          </p>
+          {loot && (
+            <div className="flex flex-wrap items-center gap-2 rounded border bg-background px-2 py-1.5 text-xs">
+              <span className="truncate font-mono" title={loot.data_path}>
+                {loot.host_path}
+              </span>
+              <span className="text-muted-foreground">
+                {formatBytes(loot.bytes)} · {loot.files} files
+                {loot.skipped > 0 ? ` · ${loot.skipped} skipped` : ""}
+              </span>
+              <Button size="sm" variant="outline" className="ml-auto" onClick={() => api.workspaceDownload(loot.path)}>
+                <DownloadIcon className="size-3.5" /> {t("Download")}
+              </Button>
+            </div>
+          )}
+        </div>
         {body}
       </CardContent>
     </Card>
