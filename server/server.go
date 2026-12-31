@@ -1339,7 +1339,10 @@ func (s *Server) applyTaskMetrics(dto *TaskDTO, t *Task, metric db.TaskListMetri
 	// prefer the live in-memory heartbeat (fresher) and fall back to the
 	// persisted max activity time (survives restarts) for run-duration display.
 	dto.LastActivity = metric.LastActivity
-	if live := s.engine.LastActivity(t.ID); live > dto.LastActivity {
+	// Only a running task has a live in-memory heartbeat. A paused/idle task is
+	// touched at startup by engine.Run; using that value would make an old paused
+	// task look like it ran for days since its creation.
+	if live := s.engine.LastActivity(t.ID); live > dto.LastActivity && dto.Status == "running" && !t.lifecycleSnapshot().Paused {
 		dto.LastActivity = live
 	}
 	dto.GoalsTotal = metric.Goals.Total
