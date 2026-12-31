@@ -435,6 +435,9 @@ func workerSystemParts(proxyAddr, caCert, dataDir, runDir string) (staticPart, d
 	body := renderSystem("worker", workerDefaultTmpl, WorkerVars{ProxyAddr: proxyAddr, DataDir: dataDir, Now: nowStr()})
 	// Code-owned: the CVE databases are readable even out of scope.
 	body += researchSourcesBlock()
+	// Code-owned: fewer LLM turns per intent (worker calls averaged ~6.5s each;
+	// batching independent probes cuts the number of round trips).
+	body += "\n\n**Efficiency (fewest LLM turns)**: batch independent read-only probes into ONE Bash call (loop/script) instead of one command per turn; always bound network commands with a short timeout (e.g. `timeout 10 curl ...`); never repeat a probe already done; write back facts/assets as you go so a budget stop loses nothing."
 	// caCert is present only when the recording MITM is on, which is exactly when
 	// the traffic_* tools are registered — so it gates the traffic-tool note.
 	// Optional finding guidance is added for every role after tool resolution.
