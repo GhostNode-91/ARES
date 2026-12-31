@@ -135,3 +135,47 @@ speed is not today's bottleneck.
   independent shell probes.
 - Re-measure after the next scan and update this document with real before/after
   numbers.
+
+## 5. Measured before/after (real tasks, 31 Dec 2026)
+
+Data pulled from `llm_usage`, `activity` and `GET /api/tasks/{id}/time-breakdown`.
+
+| Metric | Task 65 (before) | Task 66 (after, NetScaler) | Task 67 (after, RDPCHINA, still running/paused at measure) |
+|---|---|---|---|
+| Wall time (active, downtime excluded) | 8 h 51 | **58 min** (3 496 s) | **48 min** (2 906 s) at measure |
+| LLM calls | 4 374 | 449 | 1 225 |
+| LLM calls per intent | ~48.6 (90 intents) | **~23.6** (19 intents) | **~33.1** (37 intents) |
+| Bash calls | 3 418 | 273 | 846 |
+| Bash calls per intent | ~38 | **~14.4** | **~22.9** |
+| `wait_for_lease` calls | 60 | 21 | 52 |
+| Cumulative LLM latency | 12.9 h | 1 h 03 (3 806 s) | 2 h 48 (10 065 s) at measure |
+| Cumulative Bash time | ~6 h | 15 min (932 s) | 1 h 32 (5 492 s) at measure |
+| Cost (priced) | $4.75 | **$0.33** | **$1.19** at measure |
+| Findings | 25 (3 crit / 11 high / 9 med / 2 low) | 0 (clean target, 3/3 goals met, no false positives) | **6** (3 crit / 2 high / 1 med) |
+
+Additional changes after the first measurement (all pushed):
+
+- Planner splits a read-only direction covering multiple independent hosts /
+  host-pairs / ports into one intent per host/pair/port so the worker pool is
+  actually filled; mutating work on a leased host stays serialized.
+- Worker prompt has a code-owned batching rule: independent read-only probes in
+  one Bash call, explicit short `timeout`, no repeated probes, facts/assets
+  written as the worker goes.
+- Quiet mode no longer skips edge rounds while worker slots are idle; the
+  planner is woken when an expired intent claim returns to open.
+- Backend downtime is excluded from task duration and no longer counts as ROI
+  idle time after a restart/power outage.
+- Per-task **loot export** (ZIP with manifest, reports, credentials, assets,
+  worker artefacts and SHA-256 checksums) from the Report tab; raw task files
+  stay under `data/tasks/<id>/` and are now bundled in one click.
+
+**Takeaway for the story:** same product, same model, same target class:
+wall time went from ~9 h to under an hour, cost from ~$4.75 to ~$0.33–$1.19,
+LLM/Bash calls per intent roughly halved, and the fast run found real critical
+findings (MySQL FILE privilege / UDF RCE) instead of only spending tokens.
+Task 66 is the honest "no vuln found, no fake finding" control; task 67 is the
+"real 3 critical findings in under an hour" result.
+
+Still on the backlog: Blood Language / Blood Browser sidecar POC for light
+pages (early pre-alpha, unaudited crypto/TLS, not a Chromium replacement), plus
+the deeper LLM-routing reductions above.
