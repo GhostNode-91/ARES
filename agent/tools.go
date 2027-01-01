@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/intercept"
@@ -107,6 +109,13 @@ func detectStagnation(done, findings []*db.Node) []map[string]any {
 	return out
 }
 
+// Maximum task-description / goal characters injected into agent prompts.
+// Full text stays in the database and the Overview tab.
+const (
+	overviewTaskDescriptionMax = 4000
+	overviewTaskGoalMax        = 2000
+)
+
 func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[string]any {
 	out := make([]map[string]any, 0, len(ns))
 	for _, n := range ns {
@@ -164,6 +173,8 @@ type ToolSet struct {
 	statefulGuard      *intercept.StatefulTargetGuard
 	strictGateConstant *bool
 	worker             string
+	leaseWaitMu        sync.Mutex
+	leaseWaitCalls     int
 	taskID             int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
 	// coverageDisabled mirrors tasks.coverage_enabled=false. Stored inverted so the
 	// zero value (all existing ToolSet constructions) means ENABLED — matching the
@@ -737,9 +748,21 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	if description, goal, err := t.ts.Root(); err == nil {
 		task := map[string]any{}
 		if d := strings.TrimSpace(description); d != "" {
+			// The task description is often a pasted Shodan/report dump of 100-200k
+			// characters; sending it verbatim inflates EVERY worker/planner/main LLM
+			// call (hundreds of millions of repeated input tokens). Keep the head in
+			// the prompt and point to the full text in the task Overview.
+			if utf8.RuneCountInString(d) > overviewTaskDescriptionMax {
+				d = string([]rune(d)[:overviewTaskDescriptionMax]) + " …(truncated in prompt; full description in task Overview)"
+				task["description_truncated"] = true
+			}
 			task["description"] = d
 		}
 		if g := strings.TrimSpace(goal); g != "" {
+			if utf8.RuneCountInString(g) > overviewTaskGoalMax {
+				g = string([]rune(g)[:overviewTaskGoalMax]) + " …(truncated in prompt; full goal in task Overview)"
+				task["goal_truncated"] = true
+			}
 			task["goal"] = g
 		}
 		if len(task) > 0 {
@@ -3050,6 +3073,16 @@ func (t *ToolSet) waitForLease() actool.CoreTool {
 			host := strings.TrimSpace(a.Host)
 			if host == "" {
 				return actool.Errorf("host is required"), nil
+			}
+			// One server-side wait per worker intent: the lease is held for the
+			// holder's whole run, so repeated calls burn a full LLM turn each without
+			// usually succeeding (CCPTHUGS had 1,537 wait_for_lease calls).
+			t.leaseWaitMu.Lock()
+			t.leaseWaitCalls++
+			waitCall := t.leaseWaitCalls
+			t.leaseWaitMu.Unlock()
+			if waitCall > 1 {
+				return actool.Text(`{"acquired":false,"busy":true,"notice":"wait_for_lease was already called once in this intent; do NOT call it again — do read-only work on another surface, try a different host/service, or finish/report blocked this intent."}`), nil
 			}
 			sg := t.statefulGuard
 			if sg == nil {
