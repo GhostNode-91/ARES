@@ -20,6 +20,7 @@ const (
 	EnvWorkspaceRoot = "ARTEX_WORKSPACE_ROOT"
 	EnvAuditRoot     = "ARTEX_AUDIT_ROOT"
 	EnvSkillsRoot    = "ARTEX_SKILLS_ROOT"
+	EnvCACertPath    = "ARTEX_CA_CERT_PATH"
 	EnvTaskNetPrefix = "ARTEX_TASK_NET_PREFIX"
 	EnvEgressNet     = "ARTEX_EGRESS_NET"
 
@@ -30,6 +31,7 @@ const (
 	DefaultWorkspaceRoot = "/app/data/tasks"
 	DefaultAuditRoot     = "/app/data/egress-audit"
 	DefaultSkillsRoot    = "/app/skills"
+	DefaultCACertPath    = "/app/data/traffic/_ca/mitmproxy-ca-cert.pem"
 	DefaultTaskNetPrefix = "artex-task-"
 	DefaultEgressNet     = "egress-net"
 

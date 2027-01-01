@@ -157,6 +157,10 @@ services:
       # Expose the host skills tree to the runner so it can resolve the host
       # path backing /app/skills and bind-mount it read-only into workers.
       - ./skills:/app/skills:ro
+      # Recording-proxy public CA cert directory: the runner resolves the host
+      # path of mitmproxy-ca-cert.pem and binds only that public cert read-only
+      # into workers so pip/curl/requests trust HTTPS through the MITM.
+      - ./data/traffic/_ca:/app/data/traffic/_ca:ro
     environment:
       DOCKER_SOCK: /var/run/docker.sock
       ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}

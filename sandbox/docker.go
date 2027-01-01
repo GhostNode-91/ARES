@@ -32,6 +32,8 @@ type DockerConfig struct {
 	HostAuditRoot     string // host path used in Docker bind mounts for AuditRoot
 	SkillsRoot        string // read-only skill files mounted into the worker (default /app/skills)
 	HostSkillsRoot    string // host path used in Docker bind mounts for SkillsRoot
+	CACertPath        string // recording-proxy public CA cert inside the runner/worker (default /app/data/traffic/_ca/mitmproxy-ca-cert.pem)
+	HostCACertPath    string // host path used to bind the public CA cert into workers (resolved from the runner's own mount when empty)
 	TaskNetPrefix     string // default artex-task-
 	EgressNet         string // default egress-net
 }
@@ -97,6 +99,9 @@ func NewDockerBackend(cfg DockerConfig) *DockerBackend {
 	}
 	if cfg.HostSkillsRoot == "" {
 		cfg.HostSkillsRoot = cfg.SkillsRoot
+	}
+	if cfg.CACertPath == "" {
+		cfg.CACertPath = DefaultCACertPath
 	}
 	if cfg.TaskNetPrefix == "" {
 		cfg.TaskNetPrefix = DefaultTaskNetPrefix
@@ -460,6 +465,53 @@ func (b *DockerBackend) hostTaskDir(ctx context.Context, taskID string) string {
 	return filepath.Join(b.resolveHostWorkspaceRoot(ctx), taskID)
 }
 
+// resolveHostCACertPath returns the host path of the public recording-proxy CA
+// cert, or "" when the runner does not have it mounted. The worker Bash env
+// points SSL_CERT_FILE at CACertPath, so the file must exist inside the worker
+// (read-only bind) for pip/curl/requests HTTPS through the MITM to verify.
+func (b *DockerBackend) resolveHostCACertPath(ctx context.Context) string {
+	certPath := filepath.Clean(strings.TrimSpace(b.cfg.CACertPath))
+	if certPath == "" || certPath == "." {
+		return ""
+	}
+	if _, err := os.Stat(certPath); err != nil {
+		return ""
+	}
+	if filepath.IsAbs(b.cfg.HostCACertPath) {
+		return b.cfg.HostCACertPath
+	}
+	if hostname, err := os.Hostname(); err == nil && hostname != "" {
+		resp, err := b.dockerDo(ctx, http.MethodGet, "/containers/"+url.PathEscape(hostname)+"/json", nil)
+		if err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				var info struct {
+					Mounts []struct {
+						Source      string `json:"Source"`
+						Destination string `json:"Destination"`
+					} `json:"Mounts"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&info) == nil {
+					certDir := filepath.Dir(certPath)
+					for _, m := range info.Mounts {
+						dest := filepath.Clean(m.Destination)
+						if m.Source == "" {
+							continue
+						}
+						if dest == certPath {
+							return m.Source
+						}
+						if dest == certDir {
+							return filepath.Join(m.Source, filepath.Base(certPath))
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func (b *DockerBackend) localTaskDir(taskID string) string {
 	return filepath.Join(b.cfg.WorkspaceRoot, taskID)
 }
@@ -662,10 +714,15 @@ func (b *DockerBackend) ensureTaskScope(ctx context.Context, taskID string, scop
 					"/tmp":       "rw,noexec,nosuid,size=512m",
 					"/home/exec": fmt.Sprintf("rw,nosuid,size=128m,uid=%d,gid=%d,mode=0700", WorkerUID, WorkerGID),
 				},
-				"Binds": []string{
+				"Binds": append([]string{
 					b.hostTaskDir(ctx, taskID) + ":/workspace:rw",
 					b.resolveHostSkillsRoot(ctx) + ":/app/skills:ro",
-				},
+				}, func() []string {
+					if ca := b.resolveHostCACertPath(ctx); ca != "" {
+						return []string{ca + ":" + b.cfg.CACertPath + ":ro"}
+					}
+					return nil
+				}()...),
 				"NetworkMode": netName,
 			},
 		}

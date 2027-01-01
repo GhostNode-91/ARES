@@ -49,6 +49,7 @@ func main() {
 		HostAuditRoot:     hostAuditRoot,
 		SkillsRoot:        skillsRoot,
 		HostSkillsRoot:    hostSkillsRoot,
+		CACertPath:        envOr(sandbox.EnvCACertPath, sandbox.DefaultCACertPath),
 		TaskNetPrefix:     envOr(sandbox.EnvTaskNetPrefix, sandbox.DefaultTaskNetPrefix),
 		EgressNet:         envOr(sandbox.EnvEgressNet, sandbox.DefaultEgressNet),
 	})
