@@ -195,6 +195,46 @@ export default function GuidePage() {
           </CardContent>
         </Card>
 
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="text-base">{t("Stop-loss, ROI and cost budget — how ARES protects your spend")}</CardTitle>
+            <CardDescription>
+              {t("Three layers stop a scan that spends tokens without producing enough value.")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm text-muted-foreground">
+            <ul className="list-disc space-y-1 pl-5">
+              <li>{t("Per-task cost budget (Overview): a hard cap you set yourself; at the limit ARES wraps up automatically.")}</li>
+              <li>{t("Time ROI: 30 min with no medium/high/critical finding, or 60 min maximum without one.")}</li>
+              <li>{t("Value stop-loss: $1.00 exploration floor + credits per finding (critical +$3.00, high +$1.00, medium +$0.30, low +$0.00), capped by your task budget or a $2.50 default hard cap; after 40 min with no high/critical and the floor spent, the task wraps up.")}</li>
+            </ul>
+            <p>{t("Overview shows spent / allowed / credits / hard cap and the no-high/critical timer. Low and medium findings no longer reset the high/critical clock.")}</p>
+            <p className="text-amber-600 dark:text-amber-400">
+              {t("Golden scans (3–4 h) need headroom: raise the task budget or the hard cap, increase ARTEX_ROI_SL_NO_HIGH_AFTER (e.g. 3h), or disable stop-loss with ARTEX_ROI_SL_DISABLED=1. Defaults are tuned for fast ROI-protected scans.")}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="text-base">{t("Hand off a scan to another ARES user — task bundle (.ares-task)")}</CardTitle>
+            <CardDescription>
+              {t("Continue a scan on another ARES instance without redoing the reconnaissance.")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm text-muted-foreground">
+            <ol className="list-decimal space-y-1 pl-5">
+              <li>{t("On the source ARES: Report tab → Export task bundle (.ares-task). Set a passphrase to encrypt it (scrypt + AES-256-GCM) — strongly recommended.")}</li>
+              <li>{t("The bundle carries target/scope, assets, full exploration graph, findings, credentials and an automatic handoff brief (goals, open intents, facts, findings). Raw worker files stay in the loot ZIP.")}</li>
+              <li>{t("On the recipient ARES: Tasks page → Import task, enter the passphrase. The task is created paused with all progress and a handoff hint.")}</li>
+              <li>{t("The recipient confirms they are authorized to test the targets, reviews scope and credentials, then clicks Resume — the planner continues from the imported graph.")}</li>
+            </ol>
+            <p className="text-amber-600 dark:text-amber-400">
+              {t("Bundles contain credentials and target data: send them encrypted, keep the passphrase on a separate channel, and rotate real passwords after the engagement.")}
+            </p>
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

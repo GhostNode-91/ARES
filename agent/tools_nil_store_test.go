@@ -49,6 +49,16 @@ func TestExplorationToolRefusesWithoutTask(t *testing.T) {
 	}
 }
 
+func TestNodeDetailSchemaAcceptsBatchIDs(t *testing.T) {
+	schema := NewToolSet(nil, "").NodeDetailTool().InputSchema()
+	if err := actool.ValidateInput(schema, json.RawMessage(`{"ids":[1,2]}`)); err != nil {
+		t.Fatalf("node_detail schema rejects ids batch: %v", err)
+	}
+	if err := actool.ValidateInput(schema, json.RawMessage(`{"id":1}`)); err != nil {
+		t.Fatalf("node_detail schema rejects single id: %v", err)
+	}
+}
+
 // A panicking tool must degrade to a tool error: the run continues and the process
 // survives, instead of the supervisor restarting into the same crash on replay.
 func TestGuardPanicConvertsPanicToToolError(t *testing.T) {

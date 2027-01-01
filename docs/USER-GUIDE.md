@@ -141,6 +141,40 @@ rotate real passwords after the test.
 - Real example (task 65): 422.2M input tokens (397.5M cached) + 4.3M output
   ≈ $4.75 at the promotional Venice rates (≈ $9.30 at standard rates).
 
+### Stop-loss / ROI v2
+
+ARES protects spend in three layers:
+1. **Per-task cost budget** (`budget_eur` in Overview): hard cap, automatic
+   wrap-up at the limit.
+2. **Time ROI** (existing): 30 min without a medium/high/critical finding (or
+   60 min hard) triggers wrap-up.
+3. **Value stop-loss** (new): `$1.00` exploration floor + credits per finding
+   (`critical +$3.00`, `high +$1.00`, `medium +$0.30`, `low +$0.00`), capped by
+   the task budget or a `$2.50` default hard cap. If no high/critical finding
+   appears for 40 min of running time and the floor is spent, the task wraps up
+   (low/medium do not reset that clock). Overview shows spent / allowed /
+   credits / hard cap / no-high timer.
+
+Thresholds are env-overridable: `ARTEX_ROI_SL_BASE_USD`,
+`ARTEX_ROI_SL_CRITICAL_USD`, `ARTEX_ROI_SL_HIGH_USD`, `ARTEX_ROI_SL_MEDIUM_USD`,
+`ARTEX_ROI_SL_HARD_USD`, `ARTEX_ROI_SL_NO_HIGH_AFTER`, `ARTEX_ROI_SL_DISABLED=1`.
+For golden scans (3–4 h) raise the budget/hard cap and the no-high window, or
+disable the stop-loss.
+
+### Task handoff bundle (`.ares-task`)
+
+- **Export**: Report tab → **Export task bundle (.ares-task)**, optional
+  passphrase (scrypt + AES-256-GCM). The archive carries target settings,
+  scope, task assets, full exploration graph (nodes/edges/anchors), findings,
+  credentials and a generated handoff brief.
+- **Import**: Tasks page → **Import task**. The recipient enters the passphrase
+  if encrypted; ARES creates a new task with remapped IDs, merges assets by
+  natural key, re-seals credentials, adds the handoff brief as a hint and starts
+  the task **paused** so the recipient confirms authorization before Resume.
+- Raw worker files are not in the bundle; send the loot ZIP separately when
+  needed. Bundles contain sensitive data: keep them encrypted and never share
+  the passphrase on the same channel.
+
 ## 7. Safety and confirmations
 
 - Destructive confirmations (delete tasks, bulk delete, archive, archive
