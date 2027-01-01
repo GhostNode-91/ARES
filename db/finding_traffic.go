@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/notify"
 )
@@ -540,8 +541,11 @@ func (s *ExplorationStore) VerifyFindingProofForNode(
 	var (
 		findingID int64
 		assetRaw  []byte
+		evidence  string
+		report    string
 	)
-	err := s.db.QueryRowContext(ctx, `SELECT id, COALESCE(asset_ids,'[]'::jsonb) FROM findings WHERE node_id=$1`, nodeID).Scan(&findingID, &assetRaw)
+	err := s.db.QueryRowContext(ctx, `SELECT id, COALESCE(asset_ids,'[]'::jsonb), COALESCE(evidence,''), COALESCE(report,'')
+FROM findings WHERE node_id=$1`, nodeID).Scan(&findingID, &assetRaw, &evidence, &report)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &FindingProofCheck{
 			Proven: false,
@@ -580,6 +584,22 @@ ORDER BY b.position, b.id`, findingID)
 		return nil, err
 	}
 	if len(snaps) == 0 {
+		// Non-HTTP / Bash-proven findings (RCE via deployed WAR, SQL console dump,
+		// etc.) are not captured by the MITM proxy, so they can never hold a bound
+		// traffic_ref. Accept them when their evidence lines are corroborated by a
+		// recorded tool_result activity of THIS task (same fail-closed provenance
+		// standard as tool_output facts).
+		backed, berr := s.findingEvidenceActivityBacked(evidence, report)
+		if berr != nil {
+			return nil, fmt.Errorf("finding evidence provenance lookup failed: %w", berr)
+		}
+		if backed {
+			return &FindingProofCheck{
+				Proven:    true,
+				FindingID: findingID,
+				Reason:    "finding evidence corroborated by a recorded tool_result activity in this task",
+			}, nil
+		}
 		return &FindingProofCheck{
 			Proven:    false,
 			FindingID: findingID,
@@ -697,6 +717,60 @@ ORDER BY b.position, b.id`, findingID)
 		FindingID: findingID,
 		Reason:    reason,
 	}, nil
+}
+
+// findingEvidenceLines extracts substantial verbatim lines from finding
+// evidence (or report when evidence is empty). Lines shorter than 12 runes or
+// Markdown headings are skipped; the cap keeps the SQL payload bounded.
+func findingEvidenceLines(text string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, raw := range strings.Split(text, "\n") {
+		line := strings.TrimSpace(raw)
+		line = strings.TrimSpace(strings.TrimPrefix(line, "$"))
+		for _, prefix := range []string{"- ", "* ", "> "} {
+			line = strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		}
+		if utf8.RuneCountInString(line) < 12 || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if utf8.RuneCountInString(line) > 400 {
+			line = string([]rune(line)[:400])
+		}
+		if seen[line] {
+			continue
+		}
+		seen[line] = true
+		out = append(out, line)
+		if len(out) >= 200 {
+			break
+		}
+	}
+	return out
+}
+
+// findingEvidenceActivityBacked reports whether at least one substantial line
+// from the finding's evidence/report appears verbatim in a recorded tool_result
+// of this task (detail or summary).
+func (s *ExplorationStore) findingEvidenceActivityBacked(evidence, report string) (bool, error) {
+	lines := findingEvidenceLines(evidence)
+	if len(lines) == 0 {
+		lines = findingEvidenceLines(report)
+	}
+	if len(lines) == 0 || s == nil || s.db == nil {
+		return false, nil
+	}
+	var ok bool
+	err := s.db.QueryRow(`SELECT EXISTS (
+  SELECT 1 FROM activity a
+  WHERE a.exploration_id=$1 AND a.kind='tool_result'
+    AND EXISTS (
+      SELECT 1 FROM unnest($2::text[]) AS line
+      WHERE strpos(COALESCE(a.detail,''), line) > 0
+         OR strpos(COALESCE(a.summary,''), line) > 0
+    )
+)`, s.expID, lines).Scan(&ok)
+	return ok, err
 }
 
 func (d *DB) SetFindingReportVersionByNodeID(ctx context.Context, nodeID int64, report string, version *int64) (n int64, err error) {

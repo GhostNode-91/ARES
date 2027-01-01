@@ -47,7 +47,7 @@ func (s *Server) taskROIDTO(t *Task) *TaskROIDTO {
 		return nil
 	}
 	spent := 0.0
-	if c, err := s.m.pg.TaskCostEur(t.ID); err == nil && c != nil {
+	if c, err := s.m.pg.TaskRunCostEur(t.ID); err == nil && c != nil {
 		spent = *c
 	}
 	counts := roiSeverityCounts{Critical: sc.Critical, High: sc.High, Medium: sc.Medium, Low: sc.Low}

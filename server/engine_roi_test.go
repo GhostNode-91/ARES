@@ -129,11 +129,20 @@ func TestStopLossVerdictFranceHackLike(t *testing.T) {
 	m.LastHighAt = at(0, 30)
 	highCounts := roiSeverityCounts{High: 1, Medium: 4, Low: 6}
 	stop, reason, _, credits, allowed, _ = stopLossVerdict(cfg, at(0, 41), m, nil, time.Time{}, 2.0, 0, highCounts)
-	if credits < 2.19 || credits > 2.21 || allowed < 2.49 || allowed > 2.51 {
-		t.Fatalf("credits=%v allowed=%v, want ~2.2/~2.5", credits, allowed)
+	if credits < 2.19 || credits > 2.21 || allowed < 3.19 || allowed > 3.21 {
+		t.Fatalf("credits=%v allowed=%v, want ~2.2/~3.2", credits, allowed)
 	}
 	if stop {
 		t.Fatalf("unexpected stop %q with recent high and spent below allowed", reason)
+	}
+	// A critical + many high findings must extend far past the old $2.50 cap
+	// (CCPTHUGS: 1 critical + 6 high + 5 medium + 3 low = $10.50 credits).
+	stop, reason, _, credits, allowed, _ = stopLossVerdict(cfg, at(0, 10), db.TaskROIMarkers{RunStartedAt: at(0, 0)}, nil, time.Time{}, 2.83, 0, roiSeverityCounts{Critical: 1, High: 6, Medium: 5, Low: 3})
+	if stop {
+		t.Fatalf("unexpected stop %q for high-yield task at $2.83 (credits=%v allowed=%v)", reason, credits, allowed)
+	}
+	if credits < 10.49 || credits > 10.51 || allowed < 11.49 || allowed > 11.51 {
+		t.Fatalf("credits=%v allowed=%v, want ~10.5/~11.5", credits, allowed)
 	}
 	// Task explicit budget overrides the default hard cap.
 	tr := roiConfigFromSlDefaults()

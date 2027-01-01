@@ -67,3 +67,26 @@ WHERE key='record_coverage' AND system AND NOT (COALESCE(schema->'properties'->'
 		return
 	}
 }
+
+// seedProveGoalEvidenceNote updates the stored prove_goal description so
+// existing DBs advertise the recorded-tool_result evidence path for findings
+// that cannot have a bound traffic_ref (Bash-proven RCE/SQL dumps).
+func (s *Server) seedProveGoalEvidenceNote() {
+	const flag = "prove_goal_evidence_activity_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	for _, sd := range agent.BuiltinToolSeeds() {
+		if sd.Key != "prove_goal" {
+			continue
+		}
+		if _, err := s.m.pg.Exec(`UPDATE tools SET description=$1, updated_at=now()
+WHERE key='prove_goal' AND system AND description LIKE '%server-verified bound traffic_ref%' AND description NOT LIKE '%recorded tool_result activity%'`, sd.Desc); err != nil {
+			log.Printf("[tools] upgrade prove_goal description: %v", err)
+			return
+		}
+		_ = s.m.pg.SetSetting(flag, "true")
+		log.Printf("[tools] prove_goal description upgraded with tool_result evidence path")
+		return
+	}
+}

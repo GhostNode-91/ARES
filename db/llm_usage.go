@@ -106,6 +106,29 @@ func (d *DB) TaskCostEur(taskID string) (*float64, error) {
 	return &v, nil
 }
 
+// TaskRunCostEur is TaskCostEur restricted to the task's current run window
+// (llm_usage rows at or after tasks.run_budget_since, or first_run_at when the
+// window is unset). A revive starts a fresh window, so the stop-loss does not
+// immediately re-fire on lifetime spend after an operator resumes the task.
+func (d *DB) TaskRunCostEur(taskID string) (*float64, error) {
+	if d == nil || strings.TrimSpace(taskID) == "" {
+		return nil, nil
+	}
+	costs, err := d.taskUsageCosts(` AND u.task_id = $1 AND u.ts >= COALESCE(
+  (SELECT t.run_budget_since FROM tasks t WHERE t.id::text = u.task_id),
+  (SELECT t.first_run_at FROM tasks t WHERE t.id::text = u.task_id),
+  '-infinity'::timestamptz)`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	c, ok := costs[taskID]
+	if !ok || c.Priced == 0 {
+		return nil, nil
+	}
+	v := c.Cost
+	return &v, nil
+}
+
 // TokenByModel aggregates a task's LLM token usage grouped by model, most-used
 // first, from the always-on llm_usage ledger. taskID is the task registry id.
 // Accurate even with per-agent model bindings, pool rotation/failover, and

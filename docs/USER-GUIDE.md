@@ -150,7 +150,7 @@ ARES protects spend in three layers:
    60 min hard) triggers wrap-up.
 3. **Value stop-loss** (new): `$1.00` exploration floor + credits per finding
    (`critical +$3.00`, `high +$1.00`, `medium +$0.30`, `low +$0.00`), capped by
-   the task budget or a `$2.50` default hard cap. If no high/critical finding
+   the task budget or a `$15.00` default safety ceiling (credits from real findings can exceed the old $2.50 cap). The stop-loss counts the current run: a revive starts a fresh window.  If no high/critical finding
    appears for 40 min of running time and the floor is spent, the task wraps up
    (low/medium do not reset that clock). Overview shows spent / allowed /
    credits / hard cap / no-high timer.

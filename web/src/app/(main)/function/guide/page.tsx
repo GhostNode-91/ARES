@@ -206,7 +206,7 @@ export default function GuidePage() {
             <ul className="list-disc space-y-1 pl-5">
               <li>{t("Per-task cost budget (Overview): a hard cap you set yourself; at the limit ARES wraps up automatically.")}</li>
               <li>{t("Time ROI: 30 min with no medium/high/critical finding, or 60 min maximum without one.")}</li>
-              <li>{t("Value stop-loss: $1.00 exploration floor + credits per finding (critical +$3.00, high +$1.00, medium +$0.30, low +$0.00), capped by your task budget or a $2.50 default hard cap; after 40 min with no high/critical and the floor spent, the task wraps up.")}</li>
+              <li>{t("Value stop-loss: $1.00 exploration floor + credits per finding (critical +$3.00, high +$1.00, medium +$0.30, low +$0.00), capped by your task budget or a $15.00 default safety ceiling (credits from real findings can exceed the old $2.50 cap); the stop-loss counts the current run (a revive starts a fresh window); after 40 min with no high/critical and the floor spent, the task wraps up.")}</li>
             </ul>
             <p>{t("Overview shows spent / allowed / credits / hard cap and the no-high/critical timer. Low and medium findings no longer reset the high/critical clock.")}</p>
             <p className="text-amber-600 dark:text-amber-400">

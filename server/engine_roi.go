@@ -33,14 +33,17 @@ const (
 	defaultROIHardAfter   = 60 * time.Minute
 
 	// Value-based stop-loss (ROI v2): the exploration floor every task gets, the
-	// credit earned by each finding severity, the default hard cap, and the
+	// credit earned by each finding severity, the default safety ceiling, and the
 	// no-high/critical clock. All amounts are in the priced spend unit (USD base,
 	// same unit as llm_profiles.price_*_per_m and tasks.budget_eur).
+	// The safety ceiling must sit above what real findings earn: $2.50 cut a task
+	// with 1 critical + 6 high findings (allowed $11.50) and caused repeated
+	// immediate stop-loss on revive. A task's explicit budget still overrides it.
 	defaultSLBaseUSD     = 1.00
 	defaultSLCriticalUSD = 3.00
 	defaultSLHighUSD     = 1.00
 	defaultSLMediumUSD   = 0.30
-	defaultSLHardUSD     = 2.50
+	defaultSLHardUSD     = 15.00
 	defaultSLNoHighAfter = 40 * time.Minute
 )
 
@@ -321,7 +324,7 @@ func (e *Engine) roiStop(ctx context.Context, t *Task) bool {
 	// Stop-loss v2 (value-based): spend relative to findings, and a clock on
 	// high/critical findings only (low/medium do not extend the run forever).
 	spent := 0.0
-	if c, cerr := e.m.pg.TaskCostEur(t.ID); cerr == nil && c != nil {
+	if c, cerr := e.m.pg.TaskRunCostEur(t.ID); cerr == nil && c != nil {
 		spent = *c
 	}
 	sc, cerr := e.m.pg.TaskFindingSeverityCounts(id)
