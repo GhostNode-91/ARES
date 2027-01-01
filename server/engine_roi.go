@@ -31,6 +31,17 @@ const (
 	defaultROIIdleAfter   = 30 * time.Minute
 	defaultROIIntentQuiet = 0 // off: new intents alone do not keep a task alive
 	defaultROIHardAfter   = 60 * time.Minute
+
+	// Value-based stop-loss (ROI v2): the exploration floor every task gets, the
+	// credit earned by each finding severity, the default hard cap, and the
+	// no-high/critical clock. All amounts are in the priced spend unit (USD base,
+	// same unit as llm_profiles.price_*_per_m and tasks.budget_eur).
+	defaultSLBaseUSD     = 1.00
+	defaultSLCriticalUSD = 3.00
+	defaultSLHighUSD     = 1.00
+	defaultSLMediumUSD   = 0.30
+	defaultSLHardUSD     = 2.50
+	defaultSLNoHighAfter = 40 * time.Minute
 )
 
 type roiConfig struct {
@@ -38,20 +49,54 @@ type roiConfig struct {
 	idleAfter   time.Duration
 	intentQuiet time.Duration
 	hardAfter   time.Duration
+	// stop-loss v2
+	slDisabled    bool
+	slBaseUSD     float64
+	slCriticalUSD float64
+	slHighUSD     float64
+	slMediumUSD   float64
+	slHardUSD     float64
+	slNoHighAfter time.Duration
 }
 
 // roiConfigFromEnv reads the ROI thresholds from the env. Invalid values keep
 // the default.
 func roiConfigFromEnv() roiConfig {
-	c := roiConfig{idleAfter: defaultROIIdleAfter, intentQuiet: defaultROIIntentQuiet, hardAfter: defaultROIHardAfter}
+	c := roiConfig{
+		idleAfter: defaultROIIdleAfter, intentQuiet: defaultROIIntentQuiet, hardAfter: defaultROIHardAfter,
+		slBaseUSD: defaultSLBaseUSD, slCriticalUSD: defaultSLCriticalUSD, slHighUSD: defaultSLHighUSD,
+		slMediumUSD: defaultSLMediumUSD, slHardUSD: defaultSLHardUSD, slNoHighAfter: defaultSLNoHighAfter,
+	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("ARTEX_ROI_DISABLED"))) {
 	case "1", "true", "yes":
 		c.disabled = true
 	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ARTEX_ROI_SL_DISABLED"))) {
+	case "1", "true", "yes":
+		c.slDisabled = true
+	}
 	c.idleAfter = roiEnvDuration("ARTEX_ROI_IDLE_AFTER", c.idleAfter)
 	c.intentQuiet = roiEnvDuration("ARTEX_ROI_INTENT_QUIET", c.intentQuiet)
 	c.hardAfter = roiEnvDuration("ARTEX_ROI_HARD_AFTER", c.hardAfter)
+	c.slBaseUSD = roiEnvFloat("ARTEX_ROI_SL_BASE_USD", c.slBaseUSD)
+	c.slCriticalUSD = roiEnvFloat("ARTEX_ROI_SL_CRITICAL_USD", c.slCriticalUSD)
+	c.slHighUSD = roiEnvFloat("ARTEX_ROI_SL_HIGH_USD", c.slHighUSD)
+	c.slMediumUSD = roiEnvFloat("ARTEX_ROI_SL_MEDIUM_USD", c.slMediumUSD)
+	c.slHardUSD = roiEnvFloat("ARTEX_ROI_SL_HARD_USD", c.slHardUSD)
+	c.slNoHighAfter = roiEnvDuration("ARTEX_ROI_SL_NO_HIGH_AFTER", c.slNoHighAfter)
 	return c
+}
+
+func roiEnvFloat(name string, def float64) float64 {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return def
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || v < 0 {
+		return def
+	}
+	return v
 }
 
 func roiEnvDuration(name string, def time.Duration) time.Duration {
@@ -165,6 +210,62 @@ func roiVerdict(cfg roiConfig, now time.Time, m db.TaskROIMarkers, pauses []roiI
 	return false, "", idle, intentQuiet
 }
 
+// roiSeverityCounts is the stop-loss view of a task's findings.
+type roiSeverityCounts struct {
+	Critical int
+	High     int
+	Medium   int
+	Low      int
+}
+
+// roiStopLossAllowance returns the stop-loss budget: the exploration floor plus
+// the credits earned by findings, capped by the task's explicit cost budget when
+// set, else by the default hard cap.
+func roiStopLossAllowance(cfg roiConfig, taskBudgetUSD float64, counts roiSeverityCounts) (base, credits, hardCap, allowed float64) {
+	base = cfg.slBaseUSD
+	credits = float64(counts.Critical)*cfg.slCriticalUSD +
+		float64(counts.High)*cfg.slHighUSD +
+		float64(counts.Medium)*cfg.slMediumUSD
+	hardCap = cfg.slHardUSD
+	if taskBudgetUSD > 0 {
+		hardCap = taskBudgetUSD
+	}
+	allowed = base + credits
+	if hardCap > 0 && allowed > hardCap {
+		allowed = hardCap
+	}
+	return base, credits, hardCap, allowed
+}
+
+// stopLossVerdict applies the value-based stop-loss (ROI v2):
+//   - no_high: no high/critical finding for slNoHighAfter running time and the
+//     exploration floor has been spent → stop (low/medium do NOT reset this clock);
+//   - budget: spent >= allowed (floor + severity credits, capped by hard cap).
+//
+// It returns the same noHigh running time for display.
+func stopLossVerdict(cfg roiConfig, now time.Time, m db.TaskROIMarkers, pauses []roiInterval, floor time.Time, spentUSD, taskBudgetUSD float64, counts roiSeverityCounts) (stop bool, reason string, base, credits, allowed float64, noHigh time.Duration) {
+	if cfg.disabled || cfg.slDisabled || m.RunStartedAt.IsZero() {
+		return false, "", 0, 0, 0, 0
+	}
+	anchor := m.RunStartedAt
+	if floor.After(anchor) {
+		anchor = floor
+	}
+	base, credits, _, allowed = roiStopLossAllowance(cfg, taskBudgetUSD, counts)
+	highSince := anchor
+	if m.LastHighAt.After(highSince) {
+		highSince = m.LastHighAt
+	}
+	noHigh = roiActiveSince(now, highSince, pauses)
+	if cfg.slNoHighAfter > 0 && noHigh >= cfg.slNoHighAfter && spentUSD >= base && spentUSD > 0 {
+		return true, "no_high", base, credits, allowed, noHigh
+	}
+	if allowed > 0 && spentUSD >= allowed {
+		return true, "budget", base, credits, allowed, noHigh
+	}
+	return false, "", base, credits, allowed, noHigh
+}
+
 // roiActiveSince is the running time since ts: wall time minus the part of the
 // pause intervals that falls inside [ts, now].
 func roiActiveSince(now, ts time.Time, pauses []roiInterval) time.Duration {
@@ -211,11 +312,31 @@ func (e *Engine) roiStop(ctx context.Context, t *Task) bool {
 	now := time.Now()
 	pauses, floor := e.roiSnapshot(t.ID, now)
 	stop, reason, idle, intentQuiet := roiVerdict(cfg, now, m, pauses, floor)
-	if !stop {
+	if stop {
+		log.Printf("[roi] task %s stop (%s): no useful finding for %s, no new intent for %s",
+			t.ID, reason, idle.Round(time.Second), intentQuiet.Round(time.Second))
+		e.settleTask(ctx, t, db.EndReasonROI)
+		return true
+	}
+	// Stop-loss v2 (value-based): spend relative to findings, and a clock on
+	// high/critical findings only (low/medium do not extend the run forever).
+	spent := 0.0
+	if c, cerr := e.m.pg.TaskCostEur(t.ID); cerr == nil && c != nil {
+		spent = *c
+	}
+	sc, cerr := e.m.pg.TaskFindingSeverityCounts(id)
+	if cerr != nil {
+		log.Printf("[roi] task %s cannot read severity counts: %v", t.ID, cerr)
 		return false
 	}
-	log.Printf("[roi] task %s stop (%s): no useful finding for %s, no new intent for %s",
-		t.ID, reason, idle.Round(time.Second), intentQuiet.Round(time.Second))
+	stopSL, slReason, _, credits, allowed, noHigh := stopLossVerdict(cfg, now, m, pauses, floor, spent, t.BudgetEur, roiSeverityCounts{
+		Critical: sc.Critical, High: sc.High, Medium: sc.Medium, Low: sc.Low,
+	})
+	if !stopSL {
+		return false
+	}
+	log.Printf("[roi] task %s stop-loss (%s): spent=$%.2f allowed=$%.2f credits=$%.2f, no high/critical for %s, findings crit=%d high=%d med=%d low=%d",
+		t.ID, slReason, spent, allowed, credits, noHigh.Round(time.Second), sc.Critical, sc.High, sc.Medium, sc.Low)
 	e.settleTask(ctx, t, db.EndReasonROI)
 	return true
 }

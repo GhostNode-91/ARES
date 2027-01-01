@@ -1029,6 +1029,39 @@ export const api = {
       skipped: number;
       sha256: string;
     }>(`/tasks/${id}/export-loot`, { mode }),
+  exportTaskBundle: (id: string, passphrase: string) =>
+    post<{
+      filename: string;
+      path: string;
+      data_path: string;
+      host_path: string;
+      bytes: number;
+      sha256: string;
+      encrypted: boolean;
+    }>(`/tasks/${id}/export-bundle`, { passphrase }),
+  importTaskBundle: async (file: File, passphrase: string) => {
+    if (MOCK) return { task: { id: "mock" }, status: "paused", counts: {}, warnings: [] };
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("passphrase", passphrase);
+    const r = await apiFetch(`/tasks/import-bundle`, { method: "POST", body: fd });
+    if (!r.ok) {
+      let msg = String(r.status);
+      try {
+        const body = (await r.json()) as { error?: string };
+        if (body?.error) msg = body.error;
+      } catch {
+        /* keep status */
+      }
+      throw new Error(t("Import failed: {error}", { error: msg }));
+    }
+    return r.json() as Promise<{
+      task: { id: string };
+      status: string;
+      counts: Record<string, number>;
+      warnings: string[];
+    }>;
+  },
 
   // ---- app settings (runtime toggles) ----
   settings: () => get<Settings>(`/settings`),

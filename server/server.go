@@ -937,6 +937,8 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "GET /api/exploration/findings/export", perm.Authenticated, s.findingsExport)
 	s.handle(mux, "POST /api/export", perm.Authenticated, s.exportData)
 	s.handle(mux, "POST /api/tasks/{id}/export-loot", perm.Authenticated, s.exportTaskLoot)
+	s.handle(mux, "POST /api/tasks/import-bundle", perm.Authenticated, s.importTaskBundle)
+	s.handle(mux, "POST /api/tasks/{id}/export-bundle", perm.Authenticated, s.exportTaskBundle)
 	s.registerFindingTraffic(mux)
 	s.handle(mux, "GET /api/exploration/findings/{id}", perm.Authenticated, s.getFinding)
 	s.handle(mux, "GET /api/exploration/findings/{id}/lineage", perm.Authenticated, s.findingLineage)
@@ -2242,6 +2244,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dto := taskDTO(t, s.resolvedTaskStatus(t))
+	dto.ROI = s.taskROIDTO(t)
 	metrics, err := s.m.PG().TaskListMetrics(t.ExpID)
 	if err != nil {
 		log.Printf("[tasks] detail metrics query failed for %s — metrics zeroed: %v", t.ID, err)

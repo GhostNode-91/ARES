@@ -68,6 +68,7 @@ type TaskDTO struct {
 	TargetGate         bool               `json:"target_gate"`      // approval gate for asset targets, opt-in, editable mid-run
 	BudgetEur          float64            `json:"budget_eur"`       // per-task cost budget in EUR (0 = no cost limit)
 	DowntimeSeconds    int64              `json:"downtime_seconds"` // backend downtime excluded from the displayed duration
+	ROI                *TaskROIDTO        `json:"roi,omitempty"`    // stop-loss summary (task detail only)
 	CostEur            *float64           `json:"cost_eur,omitempty"` // priced LLM spend from llm_usage (nil = no priced profile)
 	// Planner recovery state; task detail only, absent without a planner_progress row.
 	Planning *PlanningDTO `json:"planning,omitempty"`

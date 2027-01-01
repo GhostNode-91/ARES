@@ -41,6 +41,7 @@ import {
   Trash2Icon,
   TrashIcon,
   Undo2Icon,
+  UploadIcon,
   XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -317,6 +318,8 @@ export default function TasksPage() {
   const [pageSize, setPageSize] = React.useState(20);
   const [nowSec, setNowSec] = React.useState(() => Math.floor(Date.now() / 1000));
   const [batchControlling, setBatchControlling] = React.useState<"pause" | "resume" | null>(null);
+  const [importBusy, setImportBusy] = React.useState(false);
+  const importInputRef = React.useRef<HTMLInputElement>(null);
   const [movingCategory, setMovingCategory] = React.useState(false);
 
   React.useEffect(() => {
@@ -694,6 +697,24 @@ export default function TasksPage() {
     [load],
   );
 
+  const onImportBundleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const passphrase = window.prompt(t("Bundle passphrase (leave empty if the bundle is not encrypted)"), "");
+    if (passphrase === null) return;
+    setImportBusy(true);
+    try {
+      const out = await api.importTaskBundle(file, passphrase);
+      toast.success(t("Task imported as paused task #{id}", { id: out.task.id }));
+      await refreshCategoriesAndTasks();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
   const selectedTasks = React.useMemo(() => tasks.filter((task) => selectedIds.has(task.id)), [tasks, selectedIds]);
   const pausableTaskIDs = React.useMemo(
     () => selectedTasks.filter((task) => taskControlAction(task.status) === "pause").map((task) => task.id),
@@ -945,6 +966,22 @@ export default function TasksPage() {
                 onChanged={refreshCategoriesAndTasks}
                 onTaskMoved={applyTaskCategoryMove}
               />
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".ares-task,.zip"
+                className="hidden"
+                onChange={(e) => void onImportBundleFile(e)}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={importBusy}
+                onClick={() => importInputRef.current?.click()}
+              >
+                <UploadIcon data-icon="inline-start" />
+                {importBusy ? t("Importing…") : t("Import task")}
+              </Button>
               <ScanExpressDialog />
               <CreateTaskSheet
                 tasks={tasks}

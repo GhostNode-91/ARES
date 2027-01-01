@@ -46,6 +46,24 @@ export interface Task {
   coverage_enabled?: boolean; // asset coverage feature switch (fixed at creation, on by default); false = do not compute/show coverage
   planning?: TaskPlanning; // planner recovery state; task detail only, absent without a planner_progress row
   target_gate?: boolean; // target approval gate (opt-in; defaults on for scoped tasks); off = no network-target approval and no target rule enforcement
+  roi?: TaskROI; // stop-loss summary (task detail only)
+}
+
+// Stop-loss / ROI summary of GET /tasks/{id} (amounts in USD base, converted by the UI).
+export interface TaskROI {
+  spent_usd: number;
+  base_usd: number;
+  credits_usd: number;
+  allowed_usd: number;
+  hard_cap_usd: number;
+  no_high_critical_seconds: number;
+  no_high_critical_after_seconds: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  stop_loss: boolean;
+  stop_reason?: string;
 }
 
 // TaskPlanning is the planner_progress row of GET /tasks/{id}.

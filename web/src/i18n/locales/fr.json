@@ -2898,5 +2898,17 @@
   "Official Telegram apps only. 1:1 Secret Chats are end-to-end encrypted; normal cloud chats and groups are not end-to-end encrypted by default.": "Applications Telegram officielles uniquement. Les chats secrets 1:1 sont chiffrés de bout en bout ; les chats cloud et groupes normaux ne le sont pas par défaut.",
   "Never send ARES passwords, LLM/API keys, raw target dumps or client data in clear. Keep the bot token secret and rotate it if it leaks.": "N'envoyez jamais les mots de passe ARES, clés LLM/API, dumps bruts ou données client en clair. Gardez le token du bot secret et changez-le s'il fuit.",
   "Works alongside the ARES HTTPS tunnel and Mullvad on the phone. Only test targets you are authorized to test.": "Fonctionne avec le tunnel HTTPS ARES et Mullvad sur le téléphone. Ne testez que des cibles que vous êtes autorisé à tester.",
-  "telegram.org": "telegram.org"
+  "telegram.org": "telegram.org",
+  "Stop-loss: {spent} spent / {allowed} allowed": "Stop-loss : {spent} dépensé / {allowed} autorisé",
+  "Credits {credits} (crit {crit} · high {high} · med {med}) · hard cap {cap}": "Crédits {credits} (crit {crit} · high {high} · med {med}) · plafond {cap}",
+  "No high/critical for {elapsed} / stop at {after}": "Aucun high/critical depuis {elapsed} / arrêt à {after}",
+  "Passphrase to encrypt the task bundle (leave empty for an unencrypted bundle)": "Phrase secrète pour chiffrer le bundle (laisser vide pour un bundle non chiffré)",
+  "Task bundle exported to {path}": "Bundle de tâche exporté vers {path}",
+  "Export task bundle (.ares-task)": "Exporter le bundle de tâche (.ares-task)",
+  "The task bundle (.ares-task) carries target, scope, graph, findings, credentials and handoff context so another ARES user can import and continue it paused.": "Le bundle de tâche (.ares-task) contient la cible, le scope, le graphe, les findings, les identifiants et le contexte de passation pour qu'un autre utilisateur ARES puisse l'importer et continuer en pause.",
+  "Import task": "Importer une tâche",
+  "Importing…": "Import en cours…",
+  "Bundle passphrase (leave empty if the bundle is not encrypted)": "Phrase secrète du bundle (laisser vide s'il n'est pas chiffré)",
+  "Task imported as paused task #{id}": "Tâche importée en tâche en pause #{id}",
+  "Import failed: {error}": "Échec de l'import : {error}"
 }

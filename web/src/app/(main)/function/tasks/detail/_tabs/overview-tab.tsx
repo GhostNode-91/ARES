@@ -1202,6 +1202,31 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                   : t("Automatic wrap-up at {amount}", { amount: formatCost(task.budget_eur, costCurrency) })
                 : t("No cost limit")}
             </div>
+            {task?.roi && (
+              <div className="mt-2 rounded border bg-muted/20 px-2 py-1 text-[11px] text-muted-foreground">
+                <div className="font-medium text-foreground">
+                  {t("Stop-loss: {spent} spent / {allowed} allowed", {
+                    spent: formatCost(task.roi.spent_usd, costCurrency),
+                    allowed: formatCost(task.roi.allowed_usd, costCurrency),
+                  })}
+                </div>
+                <div>
+                  {t("Credits {credits} (crit {crit} · high {high} · med {med}) · hard cap {cap}", {
+                    credits: formatCost(task.roi.credits_usd, costCurrency),
+                    crit: task.roi.critical,
+                    high: task.roi.high,
+                    med: task.roi.medium,
+                    cap: formatCost(task.roi.hard_cap_usd, costCurrency),
+                  })}
+                </div>
+                <div>
+                  {t("No high/critical for {elapsed} / stop at {after}", {
+                    elapsed: formatDurationSeconds(task.roi.no_high_critical_seconds),
+                    after: formatDurationSeconds(task.roi.no_high_critical_after_seconds),
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>

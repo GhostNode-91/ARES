@@ -29,6 +29,7 @@ function TaskFilesCard({ taskId }: { taskId: string }) {
   const [open, setOpen] = React.useState<Record<string, boolean>>({});
   const [children, setChildren] = React.useState<Record<string, WorkspaceEntry[]>>({});
   const [lootBusy, setLootBusy] = React.useState<"essentials" | "full" | null>(null);
+  const [bundleBusy, setBundleBusy] = React.useState(false);
   const [loot, setLoot] = React.useState<{
     filename: string;
     path: string;
@@ -50,6 +51,24 @@ function TaskFilesCard({ taskId }: { taskId: string }) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
       setLootBusy(null);
+    }
+  };
+
+  const exportBundle = async () => {
+    const passphrase = window.prompt(
+      t("Passphrase to encrypt the task bundle (leave empty for an unencrypted bundle)"),
+      "",
+    );
+    if (passphrase === null) return;
+    setBundleBusy(true);
+    try {
+      const out = await api.exportTaskBundle(taskId, passphrase);
+      toast.success(t("Task bundle exported to {path}", { path: out.host_path }));
+      await api.workspaceDownload(out.path);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBundleBusy(false);
     }
   };
 
@@ -203,12 +222,19 @@ function TaskFilesCard({ taskId }: { taskId: string }) {
               <DownloadIcon className="size-3.5" />
               {lootBusy === "full" ? t("Exporting…") : t("Full archive (ZIP)")}
             </Button>
+            <Button size="sm" variant="outline" disabled={bundleBusy} onClick={() => void exportBundle()}>
+              <DownloadIcon className="size-3.5" />
+              {bundleBusy ? t("Exporting…") : t("Export task bundle (.ares-task)")}
+            </Button>
             <span className="text-muted-foreground text-xs">
               {t("Creates a ZIP in data/exports/ with manifest, reports, credentials, assets and worker files.")}
             </span>
           </div>
           <p className="text-amber-600 text-xs dark:text-amber-400">
             {t("The archive contains credentials and extracted target data in clear text: keep it encrypted/offline and rotate real passwords after the test.")}
+          </p>
+          <p className="text-muted-foreground text-xs">
+            {t("The task bundle (.ares-task) carries target, scope, graph, findings, credentials and handoff context so another ARES user can import and continue it paused.")}
           </p>
           {loot && (
             <div className="flex flex-wrap items-center gap-2 rounded border bg-background px-2 py-1.5 text-xs">

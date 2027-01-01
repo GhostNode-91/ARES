@@ -108,6 +108,51 @@ func TestROIVerdictDisabledAndOff(t *testing.T) {
 	}
 }
 
+func TestStopLossVerdictFranceHackLike(t *testing.T) {
+	cfg := roiConfigFromSlDefaults()
+	m := db.TaskROIMarkers{RunStartedAt: at(0, 0)}
+	counts := roiSeverityCounts{Medium: 4, Low: 6}
+	// 40 min without any high/critical, $1.27 spent: no_high stop (allowed 1+4*0.3=$2.20).
+	stop, reason, base, credits, allowed, noHigh := stopLossVerdict(cfg, at(0, 41), m, nil, time.Time{}, 1.27, 0, counts)
+	if !stop || reason != "no_high" {
+		t.Fatalf("stop=%v reason=%q, want no_high stop", stop, reason)
+	}
+	if base != 1.0 || credits < 1.19 || credits > 1.21 || allowed < 2.19 || allowed > 2.21 || noHigh != 41*time.Minute {
+		t.Fatalf("base=%v credits=%v allowed=%v noHigh=%s", base, credits, allowed, noHigh)
+	}
+	// Spent >= allowed stops on budget even before the no-high clock.
+	stop, reason, _, _, _, _ = stopLossVerdict(cfg, at(0, 10), m, nil, time.Time{}, 2.21, 0, counts)
+	if !stop || reason != "budget" {
+		t.Fatalf("stop=%v reason=%q, want budget stop", stop, reason)
+	}
+	// A recent high finding grants credit and resets the no-high clock.
+	m.LastHighAt = at(0, 30)
+	highCounts := roiSeverityCounts{High: 1, Medium: 4, Low: 6}
+	stop, reason, _, credits, allowed, _ = stopLossVerdict(cfg, at(0, 41), m, nil, time.Time{}, 2.0, 0, highCounts)
+	if credits < 2.19 || credits > 2.21 || allowed < 2.49 || allowed > 2.51 {
+		t.Fatalf("credits=%v allowed=%v, want ~2.2/~2.5", credits, allowed)
+	}
+	if stop {
+		t.Fatalf("unexpected stop %q with recent high and spent below allowed", reason)
+	}
+	// Task explicit budget overrides the default hard cap.
+	tr := roiConfigFromSlDefaults()
+	tr.slHardUSD = 2.50
+	stop, reason, _, _, allowed, _ = stopLossVerdict(tr, at(0, 10), db.TaskROIMarkers{RunStartedAt: at(0, 0)}, nil, time.Time{}, 4.1, 4.0, roiSeverityCounts{Critical: 5})
+	if !stop || reason != "budget" || allowed != 4.0 {
+		t.Fatalf("stop=%v reason=%q allowed=%v, want budget at explicit $4 cap", stop, reason, allowed)
+	}
+}
+
+func roiConfigFromSlDefaults() roiConfig {
+	return roiConfig{
+		idleAfter: defaultROIIdleAfter, hardAfter: defaultROIHardAfter,
+		slBaseUSD: defaultSLBaseUSD, slCriticalUSD: defaultSLCriticalUSD,
+		slHighUSD: defaultSLHighUSD, slMediumUSD: defaultSLMediumUSD,
+		slHardUSD: defaultSLHardUSD, slNoHighAfter: defaultSLNoHighAfter,
+	}
+}
+
 func TestROIEnvConfig(t *testing.T) {
 	t.Setenv("ARTEX_ROI_DISABLED", "")
 	t.Setenv("ARTEX_ROI_IDLE_AFTER", "")
