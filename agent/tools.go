@@ -1529,6 +1529,32 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	return id, nil
 }
 
+func truncateToolText(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+// allGoalsMet reports whether this task has at least one goal and every goal is
+// in state 'met'. A task with no goals is handled by the goalless branch.
+func (t *ToolSet) allGoalsMet() bool {
+	if t == nil || t.ts == nil {
+		return false
+	}
+	goals, err := t.ts.ListByKind(db.KindGoal, 1000)
+	if err != nil || len(goals) == 0 {
+		return false
+	}
+	for _, g := range goals {
+		if g.State != "met" {
+			return false
+		}
+	}
+	return true
+}
+
 func (t *ToolSet) addIntent() actool.CoreTool {
 	return t.writeExpTool("add_intent", "Generate [exploration directions] into the frontier and link them into the exploration graph. An intent is an open exploration direction, not a fixed type — describe freely in one summary sentence what to explore/verify/exploit.\n"+
 		"★Batch preferred: put multiple new directions filtered in one round into the intents array in a single submission (saves round trips vs. one call per item). Returns an ids array, same length and order as intents (failed items get id=0, details in errors). For a single intent, omit intents and pass the top-level summary.\n"+
@@ -1580,7 +1606,28 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 			// normal intent production. The intent node is already created above (open),
 			// so it won't be misjudged as drained on revival.
 			if createdAny && t.resumeTask != nil {
-				t.resumeTask()
+				// If every existing goal is already met, the planner's next round would
+				// immediately judge the task complete and cancel these new follow-up
+				// intents. Materialize one open follow-up goal so the added directions
+				// actually get explored; the planner can close it when their evidence lands.
+				if t.allGoalsMet() {
+					first := ""
+					if len(items) > 0 {
+						first = truncateToolText(strings.TrimSpace(items[0].Summary), 140)
+					}
+					text := "Operator follow-up after the initial goals were met: continue exploration"
+					if first != "" {
+						text += " (" + first + ")"
+					}
+					if gid, gerr := t.addOneGoal(goalItem{Text: text}); gerr == nil && gid > 0 {
+						if t.notifyGoal != nil {
+							t.notifyGoal([]string{text})
+						}
+					}
+				}
+				if t.resumeTask != nil {
+					t.resumeTask()
+				}
 			}
 
 			if !batch { // single: keep the original return
