@@ -212,6 +212,13 @@ func SandboxEgressPolicy(ctx context.Context) *sandbox.EgressPolicy {
 	if err != nil {
 		pol, _ = sandbox.NewEgressPolicy(info.TaskID, nil, nil, nil)
 	}
+	if pol != nil {
+		// Honor the task's global egress mode switches (allow_all / deny_all);
+		// without these the panel tools (WebFetch, custom HTTP) stayed scope-only
+		// even when the task was in allow_all mode.
+		pol.AllowAll = info.AllowAllEgress
+		pol.DenyAll = info.DenyAllEgress
+	}
 	return pol
 }
 

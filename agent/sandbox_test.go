@@ -16,6 +16,26 @@ import (
 // TestSandboxWebFetchBlocksNonScopeIP verifies that in ARTEX_SANDBOX=required
 // mode WebFetch blocks requests to non-scope IPs (IMDS, arbitrary public IP,
 // and un-scoped loopback servers) while allowing explicitly scoped targets.
+func TestSandboxEgressPolicyHonorsAllowAllAndDenyAll(t *testing.T) {
+	answers := map[string]string{"www.phpmyadmin.net": "203.0.113.10", "allowed.example": "203.0.113.11"}
+	ctxAllow := WithSandboxRunInfo(context.Background(), SandboxRunInfo{TaskID: "wf-allow-all", AllowAllEgress: true})
+	ctxAllow = sandbox.WithResolver(ctxAllow, offlineResolver(answers))
+	polAllow := SandboxEgressPolicy(ctxAllow)
+	if err := polAllow.CheckURL(ctxAllow, "https://www.phpmyadmin.net/"); err != nil {
+		t.Fatalf("allow_all policy blocked a public domain: %v", err)
+	}
+	if err := polAllow.CheckURL(ctxAllow, "http://127.0.0.1/"); err == nil {
+		t.Fatal("allow_all policy must still block loopback")
+	}
+	ctxDeny := WithSandboxRunInfo(context.Background(), SandboxRunInfo{
+		TaskID: "wf-deny-all", ScopeDomains: []string{"allowed.example"}, DenyAllEgress: true,
+	})
+	ctxDeny = sandbox.WithResolver(ctxDeny, offlineResolver(answers))
+	if err := SandboxEgressPolicy(ctxDeny).CheckURL(ctxDeny, "https://allowed.example/"); err == nil {
+		t.Fatal("deny_all policy allowed an in-scope domain")
+	}
+}
+
 func TestSandboxWebFetchBlocksNonScopeIP(t *testing.T) {
 	SetSandboxExecutor(&SandboxExecutor{Mode: sandbox.ModeRequired})
 	t.Cleanup(func() { SetSandboxExecutor(nil) })
